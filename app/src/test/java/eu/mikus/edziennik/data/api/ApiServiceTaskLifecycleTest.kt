@@ -1,0 +1,181 @@
+/*
+ * Copyright (c) Mikolaj Olszewski 2026-11-23.
+ */
+package eu.mikus.edziennik.data.api
+
+import eu.mikus.edziennik.App
+import eu.mikus.edziennik.data.api.edziennik.EdziennikTask
+import eu.mikus.edziennik.data.api.events.ApiTaskAllFinishedEvent
+import eu.mikus.edziennik.data.api.events.ApiTaskErrorEvent
+import eu.mikus.edziennik.data.api.events.ApiTaskFinishedEvent
+import eu.mikus.edziennik.data.api.events.ApiTaskProgressEvent
+import eu.mikus.edziennik.data.api.events.UserActionRequiredEvent
+import eu.mikus.edziennik.data.api.events.requests.ServiceCloseRequest
+import eu.mikus.edziennik.data.api.interfaces.EdziennikCallback
+import org.greenrobot.eventbus.EventBus
+import org.greenrobot.eventbus.Subscribe
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+
+/**
+ * Pins which task's callbacks [ApiService] obeys, and that an enqueue into a closed service is still
+ * answered with a terminal event (items 108, 112, 116).
+ *
+ * Every waiting caller - `bindAndAwait`, the two `setCancelable(false)` wait dialogs, `SyncStatus` -
+ * reads these events as statements about the task the service is running. So a task the service has
+ * stopped running (dropped as frozen, cancelled, closed) must not be able to post one, and a request
+ * the service will never run must still be told the sync is over.
+ *
+ * Driven by DIRECT calls, never `EventBus.post`, for the reason [ApiServiceTerminalEventTest] gives:
+ * the `@Subscribe` methods are `ThreadMode.ASYNC` and a swallowed exception would read as "nothing
+ * was posted". A late callback is simulated by calling the callback a task captured in `run()`, on
+ * the test thread - deterministic, where production would deliver it on an OkHttp thread.
+ *
+ * Boots the real [App], like the other `ApiService` tests: `ApiService.app` is
+ * `applicationContext as App`. Several tests drain into the real `SzkolnyTask`, inert on the empty
+ * test database. Nothing here writes a row: every task overrides `prepare` and `run`, and [Events]
+ * subscribes to [UserActionRequiredEvent] so `UserActionManager.sendToUser` takes its EventBus branch
+ * instead of parking the action in the shared config table.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ApiServiceTaskLifecycleTest {
+
+    /**
+     * Captures the callback it is handed, so the test can fire it later. `request` defaults to a fresh
+     * `Any()`, which is equal only to itself, so the dedupe in `onApiTask` never folds two of these
+     * together unless a test hands both the same or an equal request.
+     */
+    private class ProbeTask(
+        profileId: Int,
+        request: Any = Any(),
+        private val completeOnRun: Boolean = false,
+    ) : EdziennikTask(profileId, request) {
+        var callback: EdziennikCallback? = null
+        var runCount = 0
+        var cancelCount = 0
+        var onCancel: (() -> Unit)? = null
+        override fun prepare(app: App) { taskName = "probe $profileId" }
+        override fun cancel() { cancelCount++; onCancel?.invoke() }
+        override fun run(app: App, taskCallback: EdziennikCallback) {
+            runCount++
+            callback = taskCallback
+            if (completeOnRun) taskCallback.onCompleted()
+        }
+    }
+
+    /** Equal by value, as most of `EdziennikTask`'s request classes are. */
+    private data class WeekRequest(val week: Int)
+
+    /** POSTING mode, so deliveries land synchronously on the test thread. Public: EventBus invokes
+     *  subscribers reflectively, and a private class fails with IllegalAccessException. */
+    class Events {
+        val finished = mutableListOf<Int>()
+        var allFinished = 0
+        val errors = mutableListOf<Int?>()
+        val progress = mutableListOf<Int>()
+        val userActions = mutableListOf<UserActionRequiredEvent>()
+        @Subscribe fun onFinished(event: ApiTaskFinishedEvent) { finished += event.profileId }
+        @Subscribe fun onAllFinished(event: ApiTaskAllFinishedEvent) { allFinished++ }
+        @Subscribe fun onError(event: ApiTaskErrorEvent) { errors += event.error.profileId }
+        @Subscribe fun onProgress(event: ApiTaskProgressEvent) { progress += event.profileId }
+        @Subscribe fun onUserAction(event: UserActionRequiredEvent) { userActions += event }
+    }
+
+    private lateinit var controller: ServiceController<ApiService>
+    private val service get() = controller.get()
+    private val events = Events()
+
+    @Before fun setUp() {
+        EventBus.getDefault().removeAllStickyEvents()
+        // A companion var shared across the JVM fork; see ApiServiceTerminalEventTest.
+        ApiService.lastEventTime = System.currentTimeMillis()
+        controller = Robolectric.buildService(ApiService::class.java).create()
+    }
+
+    @After fun tearDown() {
+        runCatching { EventBus.getDefault().unregister(events) }
+        // Robolectric's stopSelf() does not dispatch onDestroy.
+        controller.destroy()
+        EventBus.getDefault().removeAllStickyEvents()
+    }
+
+    /** Registered non-sticky AFTER the setup a test does not want counted. */
+    private fun listen() = EventBus.getDefault().register(events)
+
+    /* ---------- item 108: an enqueue the service will not run still ends the caller's sync ---------- */
+
+    @Test fun `a request deduplicated into a finished service still ends the caller's sync`() {
+        service.onApiTask(ProbeTask(PROFILE_A, WeekRequest(1), completeOnRun = true))
+        listen()
+
+        val again = ProbeTask(PROFILE_A, WeekRequest(1), completeOnRun = true)
+        service.onApiTask(again)
+
+        assertEquals("the equal request is still not run a second time", 0, again.runCount)
+        assertEquals("but its caller must be told the sync is over", 1, events.allFinished)
+    }
+
+    /** The sibling route, already correct before item 108: a request that is NOT a duplicate. */
+    @Test fun `a new request into a finished service ends the caller's sync`() {
+        service.onApiTask(ProbeTask(PROFILE_A, WeekRequest(1), completeOnRun = true))
+        listen()
+
+        service.onApiTask(ProbeTask(PROFILE_A, WeekRequest(2), completeOnRun = true))
+
+        assertEquals(1, events.allFinished)
+    }
+
+    /** A close leaves the cancelled task marked running, so runTask() returned before its closed arm. */
+    @Test fun `a task enqueued into a service closed mid-task still ends the caller's sync`() {
+        service.onApiTask(ProbeTask(PROFILE_A))
+        service.onServiceCloseRequest(ServiceCloseRequest())
+        listen()
+
+        val late = ProbeTask(PROFILE_A)
+        service.onApiTask(late)
+
+        assertEquals("a closed service runs nothing", 0, late.runCount)
+        assertEquals("but its caller must be told the sync is over", 1, events.allFinished)
+    }
+
+    /** What the dedupe was written for (`eae71899`): one task object delivered twice by EventBus. */
+    @Test fun `the same task delivered twice is run once`() {
+        val holder = ProbeTask(PROFILE_A)
+        service.onApiTask(holder)
+        val twice = ProbeTask(PROFILE_B, completeOnRun = true)
+        service.onApiTask(twice)
+        service.onApiTask(twice)
+
+        holder.callback!!.onCompleted()
+
+        assertEquals(1, twice.runCount)
+    }
+
+    /** `b7fc6fcc` widened the dedupe to request equality; that is kept, not narrowed back. */
+    @Test fun `an equal request queued behind a running one is not run again`() {
+        val holder = ProbeTask(PROFILE_A)
+        service.onApiTask(holder)
+        val first = ProbeTask(PROFILE_B, WeekRequest(5), completeOnRun = true)
+        val equal = ProbeTask(PROFILE_B, WeekRequest(5), completeOnRun = true)
+        service.onApiTask(first)
+        service.onApiTask(equal)
+
+        holder.callback!!.onCompleted()
+
+        assertEquals(1, first.runCount)
+        assertEquals(0, equal.runCount)
+    }
+
+    private companion object {
+        const val PROFILE_A = 101
+        const val PROFILE_B = 102
+    }
+}

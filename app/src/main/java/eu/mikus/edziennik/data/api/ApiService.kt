@@ -337,6 +337,16 @@ class ApiService : Service() {
         EventBus.getDefault().removeStickyEvent(task)
         d(TAG, task.toString())
 
+        // A closed service runs nothing more, but whoever enqueued this waits for a terminal event and
+        // nothing else will send it. Above the dedupe on purpose: a duplicate returned there before
+        // reaching runTask()'s closed arm, and after a ServiceCloseRequest - which cancels the running
+        // task without clearing it - runTask() itself returns at taskIsRunning, before that arm. The
+        // task is dropped unrun, as it was on both routes before.
+        if (serviceClosed) {
+            allCompleted()
+            return
+        }
+
         if (task is EdziennikTask) {
             // fix for duplicated tasks, thank you EventBus
             if (task.request in allTaskRequestList)
