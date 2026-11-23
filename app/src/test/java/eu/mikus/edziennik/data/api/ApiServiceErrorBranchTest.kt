@@ -55,8 +55,8 @@ class ApiServiceErrorBranchTest {
      * `request` is a bare `Any`, so `onApiTask`'s `when (task.request)` falls to its `else` arm and
      * the task is queued without touching a DAO. `prepare` is overridden away from the real one for
      * the same reason. `run` is overridable only because [EdziennikTask.run] is `open`; it is the
-     * only seam that does not reach for reflection to hand the service's private `taskCallback` an
-     * `ApiError` the test controls.
+     * only seam that does not reach for reflection to hand the service's callback (its private
+     * `taskCallback`, scoped to this task by `callbackFor`) an `ApiError` the test controls.
      */
     private class ErroringTask(private val error: ApiError) : EdziennikTask(0, Any()) {
         var cancelCount = 0

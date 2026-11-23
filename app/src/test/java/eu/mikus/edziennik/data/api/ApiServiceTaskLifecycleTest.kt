@@ -61,6 +61,7 @@ class ApiServiceTaskLifecycleTest {
         request: Any = Any(),
         private val completeOnRun: Boolean = false,
         private val throwOnRun: Boolean = false,
+        private val errorOnRun: ApiError? = null,
     ) : EdziennikTask(profileId, request) {
         var callback: EdziennikCallback? = null
         var runCount = 0
@@ -72,6 +73,7 @@ class ApiServiceTaskLifecycleTest {
             runCount++
             callback = taskCallback
             if (completeOnRun) taskCallback.onCompleted()
+            errorOnRun?.let { taskCallback.onError(it) }
             if (throwOnRun) throw IllegalStateException("simulated failure after completing")
         }
     }
@@ -439,6 +441,35 @@ class ApiServiceTaskLifecycleTest {
 
         assertEquals("fixture: the cancel was attempted", 1, task.cancelCount)
         assertEquals("the flush threw, but the sync must still end", 1, events.allFinished)
+    }
+
+    /** The catch's oldest job, unpinned until now: a running task's own throw is its own error. */
+    @Test fun `a task whose run throws is reported and ends the sync`() {
+        val task = ProbeTask(PROFILE_A, throwOnRun = true)
+        listen()
+
+        service.onApiTask(task)
+
+        assertEquals(listOf<Int?>(PROFILE_A), events.errors)
+        assertEquals(1, events.allFinished)
+    }
+
+    /**
+     * The two rules above meet when the critical error is reported synchronously, inside run(): the
+     * finally ends the sync, then the flush's throw carries on out of run() into runTask()'s catch,
+     * with no task running. Reporting it there again posted a second error and a second terminal
+     * event into a sync that had already ended.
+     */
+    @Test fun `a throwing cancel after a synchronous critical error ends the sync once`() {
+        val task = ProbeTask(PROFILE_A, errorOnRun = ApiError("T", ERROR_REQUEST_FAILURE))
+        task.onCancel = { throw IllegalStateException("simulated saveData() failure") }
+        listen()
+
+        service.onApiTask(task)
+
+        assertEquals("fixture: the cancel was attempted", 1, task.cancelCount)
+        assertEquals("the task's own error, reported once", listOf<Int?>(PROFILE_A), events.errors)
+        assertEquals("one ending, one terminal event", 1, events.allFinished)
     }
 
     @Test fun `a throwing cancel after a user action still ends the sync`() {
