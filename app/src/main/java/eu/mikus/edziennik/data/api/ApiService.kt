@@ -250,9 +250,14 @@ class ApiService : Service() {
      * Librus does, around every response handler - and when that throw was the service's own failure
      * (the next task's prepare(), before runTask() kept it to itself) the report came back after the
      * completion had withdrawn ownership, was dropped, and stalled the queue (item 120). So the service
-     * must not throw back into a task before the queue has moved on. Two statements still could, both
-     * notification posts: the one in onCompleted, between clearTask() and runTask(), and the one in
-     * onError's critical arm, before clearTask(). Do not widen this check to runTask()'s catch predicate
+     * must not throw back into a task before the queue has moved on. Four statements still can, and
+     * only the two notification posts among them have been weighed: onCompleted's setIdle().post(),
+     * between clearTask() and runTask(); onError's critical arm's setCriticalError().post(), inside
+     * the finally but ahead of clearTask() - which a throw from starting a task now reaches, since the
+     * catch reports it through this same onError; markSeenIfMessageGone()'s DAO write, before
+     * ownership is withdrawn; and onRequiresUserAction's sendToUser(), outside its try. The last two
+     * are unanalysed: whether each stalls depends on what the re-entry does, and ownership is still
+     * held there, so the report is obeyed. Do not widen this check to runTask()'s catch predicate
      * instead: a late call can land in that same state - ownership withdrawn, nothing running yet, the
      * next task being prepared - and obeying it there posts a second Finished and starts another task
      * alongside that one (`a task's second completion while the next task is prepared is ignored`).
