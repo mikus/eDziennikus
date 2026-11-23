@@ -393,6 +393,40 @@ class ApiServiceTaskLifecycleTest {
         assertEquals("and the queue resumes to its end", 1, events.allFinished)
     }
 
+    /**
+     * cancel() reaches Data.saveData(), a multi-DAO flush that can throw. The cancel-request and
+     * close-request handlers run clearTask() + runTask() in a finally for that reason; these two
+     * arms must too, because the task's ownership is already withdrawn, so no later callback of its
+     * own can resume the queue. Driven directly; production would deliver the throw to the task.
+     */
+    @Test fun `a throwing cancel after a critical error still ends the sync`() {
+        val task = ProbeTask(PROFILE_A)
+        service.onApiTask(task)
+        task.onCancel = { throw IllegalStateException("simulated saveData() failure") }
+        listen()
+
+        runCatching { task.callback!!.onError(ApiError("T", ERROR_REQUEST_FAILURE)) }
+
+        assertEquals("fixture: the cancel was attempted", 1, task.cancelCount)
+        assertEquals("the flush threw, but the sync must still end", 1, events.allFinished)
+    }
+
+    @Test fun `a throwing cancel after a user action still ends the sync`() {
+        val task = ProbeTask(PROFILE_A)
+        service.onApiTask(task)
+        task.onCancel = { throw IllegalStateException("simulated saveData() failure") }
+        listen()
+
+        runCatching {
+            task.callback!!.onRequiresUserAction(
+                UserActionRequiredEvent(PROFILE_A, UserActionRequiredEvent.Type.RECAPTCHA, Bundle(), 0),
+            )
+        }
+
+        assertEquals("fixture: the cancel was attempted", 1, task.cancelCount)
+        assertEquals("the flush threw, but the sync must still end", 1, events.allFinished)
+    }
+
     private companion object {
         const val PROFILE_A = 101
         const val PROFILE_B = 102

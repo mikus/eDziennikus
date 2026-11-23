@@ -170,9 +170,15 @@ class ApiService : Service() {
 
         override fun onRequiresUserAction(event: UserActionRequiredEvent) {
             app.userActionManager.sendToUser(event)
-            cancelRunningTask()
-            clearTask()
-            runTask()
+            // try/finally for the reason onTaskCancelRequest gives: cancel() reaches Data.saveData().
+            // Required here since this task's ownership is withdrawn first - no later callback of
+            // its own can resume the queue if the flush throws.
+            try {
+                cancelRunningTask()
+            } finally {
+                clearTask()
+                runTask()
+            }
         }
 
         override fun onError(apiError: ApiError) {
@@ -187,10 +193,14 @@ class ApiService : Service() {
             apiError.throwable?.printStackTrace()
 
             if (apiError.isCritical) {
-                cancelRunningTask()
-                notification.setCriticalError().post()
-                clearTask()
-                runTask()
+                // try/finally: see onRequiresUserAction.
+                try {
+                    cancelRunningTask()
+                } finally {
+                    notification.setCriticalError().post()
+                    clearTask()
+                    runTask()
+                }
             }
             else {
                 notification.addError().post()
