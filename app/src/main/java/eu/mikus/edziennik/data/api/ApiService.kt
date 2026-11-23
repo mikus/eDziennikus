@@ -348,7 +348,16 @@ class ApiService : Service() {
                 is SzkolnyTask -> task.run(callback)
             }
         } catch (e: Exception) {
-            callback.onError(e.toApiError(TAG))
+            // Not simply callback.onError: a task that completes synchronously runs its completion -
+            // clearTask(), then a nested runTask() - inside this try, so a throw that nested call does
+            // not catch (the next task's prepare() reads Room) lands here after this task stopped
+            // being the owner. With no task running it is the service's own failure, and reporting it
+            // through the shared callback is what resumes the queue. Dropped only while another task
+            // runs, which must not be failed for it.
+            if (taskIsRunning && callbackOwner !== task)
+                d(TAG, "Ignoring a throw from task ${task.taskId}, which this service no longer runs: $e")
+            else
+                taskCallback.onError(e.toApiError(TAG))
         }
     }
 

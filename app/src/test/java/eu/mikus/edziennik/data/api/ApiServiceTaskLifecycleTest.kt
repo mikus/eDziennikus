@@ -374,6 +374,25 @@ class ApiServiceTaskLifecycleTest {
         assertEquals("one ending, one terminal event", 1, events.allFinished)
     }
 
+    /**
+     * A synchronous task completes INSIDE its own run(), so its completion - clearTask(), then a
+     * nested runTask() - runs inside runTask()'s try for that task. A throw the nested runTask() does
+     * not catch (the next task's prepare() reads Room) lands in the outer catch after ownership was
+     * withdrawn, with nothing running. It must still end the sync, as it did before item 112's fix.
+     */
+    @Test fun `a throw from the next task's prepare after a synchronous completion still ends the sync`() {
+        val holder = ProbeTask(PROFILE_A)
+        service.onApiTask(holder)
+        service.onApiTask(ProbeTask(PROFILE_A, completeOnRun = true))
+        service.onApiTask(PrepareHookTask(PROFILE_B) { throw IllegalStateException("simulated Room failure") })
+        listen()
+
+        holder.callback!!.onCompleted()
+
+        assertEquals("the failure is reported, as the service's own (no task is running)", listOf<Int?>(-1), events.errors)
+        assertEquals("and the queue resumes to its end", 1, events.allFinished)
+    }
+
     private companion object {
         const val PROFILE_A = 101
         const val PROFILE_B = 102
