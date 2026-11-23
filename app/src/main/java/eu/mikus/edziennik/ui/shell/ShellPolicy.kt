@@ -126,9 +126,9 @@ sealed interface SyncSignal {
      * event as terminal for "a sync is in progress".
      *
      * It is still not a catch-all for *every* way a sync can end: the `onApiTask` dedupe drop into a
-     * service that is still running and a throwing top-level `task.prepare()` remain silent, both
-     * deliberately out of scope. (An enqueue into a service that has already closed, duplicate or not,
-     * is answered with this event at the top of `onApiTask`.) Everything this doc
+     * service that is still running remains silent, deliberately out of scope. (An enqueue into a
+     * closed service, duplicate or not, is answered at the top of `onApiTask`, and a task whose
+     * `prepare()` throws is reported and skipped by `ApiService.runTask()`.) Everything this doc
      * once called unreachable now posts - a `TaskCancelRequest` ends the whole sync on one tap
      * (Phase 41), and `ApiService.onDestroy` posts directly, not via `allCompleted()`, when the
      * platform takes the service. The spinner and `SyncStatus.isRefreshing` clear on the same event.

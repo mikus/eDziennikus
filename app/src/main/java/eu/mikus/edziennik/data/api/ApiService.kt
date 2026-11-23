@@ -244,6 +244,19 @@ class ApiService : Service() {
      * back. Dropping a frozen task's critical error does leave its partial data unsaved - as it was
      * before, when that error cancelled the task that replaced it instead.
      *
+     * Dropping is safe only for a LATE call, whose queue something else has already resumed or ended:
+     * the task that replaced it, the cancel's finally, or the end of the sync. It is not safe in
+     * general. A task's own code may catch a throw from its callback and report it back through it -
+     * Librus does, around every response handler - and when that throw was the service's own failure
+     * (the next task's prepare(), before runTask() kept it to itself) the report came back after the
+     * completion had withdrawn ownership, was dropped, and stalled the queue (item 120). So the service
+     * must not throw back into a task before the queue has moved on. Two statements still could, both
+     * notification posts: the one in onCompleted, between clearTask() and runTask(), and the one in
+     * onError's critical arm, before clearTask(). Do not widen this check to runTask()'s catch predicate
+     * instead: a late call can land in that same state - ownership withdrawn, nothing running yet, the
+     * next task being prepared - and obeying it there posts a second Finished and starts another task
+     * alongside that one (`a task's second completion while the next task is prepared is ignored`).
+     *
      * Not atomic: a call that passes the check just before another thread withdraws ownership still
      * acts. That is a real completion racing a cancel, and the unsynchronised state this service has
      * always shared across threads.
@@ -332,41 +345,45 @@ class ApiService : Service() {
         }
 
         task.taskId = ++taskMaximumId
-        task.prepare(app)
-        taskIsRunning = true
-        taskRunningId = task.taskId
-        taskRunning = task
-        callbackOwner = task
-        taskProfileId = task.profileId
-        taskProgress = -1f
-        taskProgressText = task.taskName
-
-        d(TAG, "Executing task $taskRunningId - ${task::class.java.name}")
-
-        // update the notification
-        notification.setCurrentTask(taskRunningId, taskProgressText).post()
-
-        // post an event
-        EventBus.getDefault().post(ApiTaskStartedEvent(taskProfileId, task.profile))
-
-        task.profile?.let { syncingProfiles.add(it) }
-
-        taskStartTime = System.currentTimeMillis()
-        val callback = callbackFor(task)
+        // The try covers STARTING the task, not just run(): prepare() reads Room. runTask() is called
+        // from inside a task's callbacks, and Librus calls back from inside its own try/catch, so a
+        // throw leaving here would land in the previous task's catch and come back through a callback
+        // this service no longer obeys - dropped, with this task already off the queue (item 120).
         try {
+            task.prepare(app)
+            taskIsRunning = true
+            taskRunningId = task.taskId
+            taskRunning = task
+            callbackOwner = task
+            taskProfileId = task.profileId
+            taskProgress = -1f
+            taskProgressText = task.taskName
+
+            d(TAG, "Executing task $taskRunningId - ${task::class.java.name}")
+
+            // update the notification
+            notification.setCurrentTask(taskRunningId, taskProgressText).post()
+
+            // post an event
+            EventBus.getDefault().post(ApiTaskStartedEvent(taskProfileId, task.profile))
+
+            task.profile?.let { syncingProfiles.add(it) }
+
+            taskStartTime = System.currentTimeMillis()
+            val callback = callbackFor(task)
             when (task) {
                 is EdziennikTask -> task.run(app, callback)
                 is ErrorReportTask -> task.run(app, callback, notification, errorList)
                 is SzkolnyTask -> task.run(callback)
             }
         } catch (e: Exception) {
-            // Not simply callback.onError: a task that completes synchronously runs its completion -
-            // clearTask(), then a nested runTask() - inside this try, so a throw that nested call does
-            // not catch (the next task's prepare() reads Room) lands here after this task stopped
-            // being the owner. With no task running it is the service's own failure, and reporting it
-            // through the shared callback is what resumes the queue. Dropped while another task runs,
-            // which must not be failed for it, and once the sync has ended: a throwing cancel() in
-            // onError's critical arm reaches here AFTER its finally already ran the queue to its end.
+            // Not simply callback.onError. Once this task is the owner, a throw is its own failure,
+            // whether from run() or from starting it. Before that - prepare() threw - or after a
+            // synchronous completion's clearTask(), nothing runs: it is the service's own failure, and
+            // reporting it (critical: the critical arm, not the error event, runs the queue on) is what
+            // resumes the queue. Dropped while another task runs, which must not be failed for it, and
+            // once the sync has ended: a throwing cancel() in onError's critical arm reaches here AFTER
+            // its finally already ran the queue to its end.
             if (callbackOwner === task || !(taskIsRunning || serviceClosed))
                 taskCallback.onError(e.toApiError(TAG))
             else

@@ -15,6 +15,9 @@ import eu.mikus.edziennik.data.api.events.requests.ServiceCloseRequest
 import eu.mikus.edziennik.data.api.events.requests.TaskCancelRequest
 import eu.mikus.edziennik.data.api.interfaces.EdziennikCallback
 import eu.mikus.edziennik.data.api.models.ApiError
+import io.mockk.every
+import io.mockk.mockkConstructor
+import io.mockk.unmockkConstructor
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.junit.After
@@ -28,8 +31,9 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 
 /**
- * Pins which task's callbacks [ApiService] obeys, and that an enqueue into a closed service is still
- * answered with a terminal event (items 108, 112, 116).
+ * Pins which task's callbacks [ApiService] obeys, that an enqueue into a closed service is still
+ * answered with a terminal event (items 108, 112, 116), and that a task which fails to start is
+ * handled by runTask() itself, not by whichever task's code happened to call it (items 120, 126, 127).
  *
  * Every waiting caller - `bindAndAwait`, the two `setCancelable(false)` wait dialogs, `SyncStatus` -
  * reads these events as statements about the task the service is running. So a task the service has
@@ -86,6 +90,31 @@ class ApiServiceTaskLifecycleTest {
         override fun prepare(app: App) { taskName = "prepare hook $profileId"; onPrepare() }
         override fun cancel() {}
         override fun run(app: App, taskCallback: EdziennikCallback) { runCount++ }
+    }
+
+    /**
+     * Completes when the test says so, the way a Librus request does: `LibrusApi.apiGet` runs an
+     * endpoint's continuation inside `try { onSuccess(json) } catch (e: Exception) { data.error(...) }`,
+     * and for the last endpoint that continuation is `Librus.completed()`. So this task's completion,
+     * and everything the service does in reaction to it, runs inside the TASK's try. [onCaught] is that
+     * catch's reaction; [caught] counts how often a throw reached it.
+     */
+    private class CatchingTask(profileId: Int, private val onCaught: (EdziennikCallback) -> Unit) :
+        EdziennikTask(profileId, Any()) {
+        var callback: EdziennikCallback? = null
+        var caught = 0
+        override fun prepare(app: App) { taskName = "catching $profileId" }
+        override fun cancel() {}
+        override fun run(app: App, taskCallback: EdziennikCallback) { callback = taskCallback }
+        fun complete() {
+            val callback = callback!!
+            try {
+                callback.onCompleted()
+            } catch (e: Exception) {
+                caught++
+                onCaught(callback)
+            }
+        }
     }
 
     /** Equal by value, as most of `EdziennikTask`'s request classes are. */
@@ -408,9 +437,10 @@ class ApiServiceTaskLifecycleTest {
 
     /**
      * A synchronous task completes INSIDE its own run(), so its completion - clearTask(), then a
-     * nested runTask() - runs inside runTask()'s try for that task. A throw the nested runTask() does
-     * not catch (the next task's prepare() reads Room) lands in the outer catch after ownership was
-     * withdrawn, with nothing running. It must still end the sync, as it did before item 112's fix.
+     * nested runTask() - runs inside runTask()'s try for that task. The nested runTask() now catches
+     * the next task's prepare() throw itself; until item 120's fix it reached the outer catch instead,
+     * after ownership was withdrawn, with nothing running. Either way it must still end the sync, as
+     * it did before item 112's fix. The asynchronous route is the `asynchronous` tests further down.
      */
     @Test fun `a throw from the next task's prepare after a synchronous completion still ends the sync`() {
         val holder = ProbeTask(PROFILE_A)
@@ -488,8 +518,133 @@ class ApiServiceTaskLifecycleTest {
         assertEquals("the flush threw, but the sync must still end", 1, events.allFinished)
     }
 
+    /* ---------- items 120, 126, 127: a task that fails to start ---------- */
+
+    /**
+     * Librus completes asynchronously, inside its own try (see [CatchingTask]). A throw from starting
+     * the next task - its prepare() reads Room - used to leave runTask() and unwind into that try. Its
+     * catch reported it back through the completed task's callback, whose ownership the completion had
+     * already withdrawn, so it was dropped; the next task was already off the queue and nothing
+     * resumed it. In a sync the catch reports a NON-critical error and then completes again - the
+     * second completion is what drained the queue before item 112's fix.
+     */
+    @Test fun `a throw from the next task's prepare after an asynchronous completion still ends the sync`() {
+        val task = CatchingTask(PROFILE_A, LIBRUS_SYNC_CATCH)
+        val follower = ProbeTask(PROFILE_C, completeOnRun = true)
+        service.onApiTask(task)
+        service.onApiTask(PrepareHookTask(PROFILE_B) { throw IllegalStateException("simulated Room failure") })
+        service.onApiTask(follower)
+        listen()
+
+        task.complete()
+
+        assertEquals("the task queued behind the one that failed to start must still run", 1, follower.runCount)
+        assertEquals("and the sync must end", 1, events.allFinished)
+    }
+
+    /** The same from a single-operation task (a message, an attachment): its catch reports the error
+     *  as CRITICAL and does not complete again. That error was what drained the queue before. */
+    @Test fun `a throw from the next task's prepare after an asynchronous single operation still ends the sync`() {
+        val task = CatchingTask(PROFILE_A, LIBRUS_OPERATION_CATCH)
+        val follower = ProbeTask(PROFILE_C, completeOnRun = true)
+        service.onApiTask(task)
+        service.onApiTask(PrepareHookTask(PROFILE_B) { throw IllegalStateException("simulated Room failure") })
+        service.onApiTask(follower)
+        listen()
+
+        task.complete()
+
+        assertEquals("the task queued behind the one that failed to start must still run", 1, follower.runCount)
+        assertEquals("and the sync must end", 1, events.allFinished)
+    }
+
+    /**
+     * Why the fix is in runTask() and not a wider check in callbackFor(): the failure belongs to the
+     * task that could not start, not to the one that completed. Handed to a Librus sync, it was
+     * reported as that sync's own parser failure, and its completion - saveData() included - ran a
+     * second time, posting a second Finished.
+     */
+    @Test fun `a failure to start the next task is not handed to the task that completed`() {
+        val task = CatchingTask(PROFILE_A, LIBRUS_SYNC_CATCH)
+        service.onApiTask(task)
+        service.onApiTask(PrepareHookTask(PROFILE_B) { throw IllegalStateException("simulated Room failure") })
+        listen()
+
+        task.complete()
+
+        assertEquals("the throw must not reach the completed task's own catch", 0, task.caught)
+        assertEquals("which finishes once, then the queue tail", listOf(PROFILE_A, -1), events.finished)
+    }
+
+    /** Item 127. `runCatching` stands in for EventBus, which swallows a subscriber's throw: the throw
+     *  used to leave onApiTask with the task off the queue, and nothing posted a terminal event. */
+    @Test fun `a throw from prepare when nothing is running is reported and the sync ends`() {
+        listen()
+
+        runCatching {
+            service.onApiTask(PrepareHookTask(PROFILE_A) { throw IllegalStateException("simulated Room failure") })
+        }
+
+        assertEquals("reported, as the service's own failure (no task is running)", listOf<Int?>(-1), events.errors)
+        assertEquals("and the queue goes on to its end", 1, events.allFinished)
+    }
+
+    /**
+     * Item 126. After the next task becomes the owner and before its run(), runTask() posts a
+     * notification and an event. A throw there left runTask() with the next task the owner and
+     * marked running but never run, so the completed task's catch reported it to a callback that no
+     * longer owned anything, and the sync never ended. Nothing a test can reach throws there in
+     * production, so the notification is made to throw with mockk - which is why the service is
+     * rebuilt here: its notification is constructed in onCreate().
+     */
+    @Test fun `a throw while the next task is being started fails that task, not the sync`() {
+        controller.destroy()
+        EventBus.getDefault().removeAllStickyEvents()
+        mockkConstructor(EdziennikNotification::class)
+        try {
+            every { anyConstructed<EdziennikNotification>().setCurrentTask(2, any()) } throws
+                IllegalStateException("simulated notification failure")
+            controller = Robolectric.buildService(ApiService::class.java).create()
+            val task = CatchingTask(PROFILE_A, LIBRUS_SYNC_CATCH)
+            val next = ProbeTask(PROFILE_B)
+            val follower = ProbeTask(PROFILE_C, completeOnRun = true)
+            service.onApiTask(task)
+            service.onApiTask(next)
+            service.onApiTask(follower)
+            listen()
+
+            task.complete()
+
+            assertEquals("fixture: the task being started never ran", 0, next.runCount)
+            assertEquals("the task queued behind it must still run", 1, follower.runCount)
+            assertEquals("and the sync must end", 1, events.allFinished)
+            assertEquals("the failure is the next task's own", listOf<Int?>(PROFILE_B), events.errors)
+            assertEquals(
+                "and a task that never ran is not reported finished",
+                listOf(PROFILE_A, PROFILE_C, -1),
+                events.finished,
+            )
+        } finally {
+            unmockkConstructor(EdziennikNotification::class)
+        }
+    }
+
     private companion object {
         const val PROFILE_A = 101
         const val PROFILE_B = 102
+        const val PROFILE_C = 103
+
+        /** `Librus.wrapCallback`'s `EXCEPTION_*` arm in a sync (`afterLogin == null`): a NON-critical
+         *  error, then `data()`, which walks the already-empty endpoint map to `completed()` again. */
+        val LIBRUS_SYNC_CATCH: (EdziennikCallback) -> Unit = {
+            it.onError(ApiError("Librus", EXCEPTION_LIBRUS_API_REQUEST).setCritical(false))
+            it.onCompleted()
+        }
+
+        /** The same arm in a single operation (`afterLogin != null`): the error stays critical and
+         *  nothing completes again. So does `DownloadAttachment`'s `ERROR_FILE_DOWNLOAD`. */
+        val LIBRUS_OPERATION_CATCH: (EdziennikCallback) -> Unit = {
+            it.onError(ApiError("Librus", EXCEPTION_LIBRUS_API_REQUEST))
+        }
     }
 }
