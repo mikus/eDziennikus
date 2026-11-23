@@ -16,10 +16,14 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Looper
 import android.provider.MediaStore
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.datepicker.MaterialDatePicker
 import eu.mikus.edziennik.App
 import eu.mikus.edziennik.R
 import eu.mikus.edziennik.data.api.edziennik.EdziennikTask
@@ -33,6 +37,7 @@ import eu.mikus.edziennik.data.db.entity.Lesson
 import eu.mikus.edziennik.data.db.entity.Profile
 import eu.mikus.edziennik.data.db.enums.LoginType
 import eu.mikus.edziennik.data.db.full.LessonFull
+import eu.mikus.edziennik.ext.getSchoolYear
 import eu.mikus.edziennik.utils.models.Date
 import eu.mikus.edziennik.utils.models.Time
 import eu.mikus.edziennik.utils.models.Week
@@ -60,8 +65,12 @@ import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowToast
 import java.io.IOException
 import java.io.OutputStream
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
+import com.google.android.material.R as MaterialR
 
 /**
  * Pins that this dialog's work does not outlive it.
@@ -110,6 +119,10 @@ import java.util.concurrent.TimeUnit.SECONDS
  * and nothing to draw (item 107). No event can prove that the dialog's own sync ran: none carries a
  * task identity, so a Finished for the profile may be the task ahead's. So a week no sync delivered
  * has no rows and stays silent, whatever events came first.
+ *
+ * The date picker is driven for real (item 105): `MaterialDatePicker` is a `DialogFragment`, and
+ * Robolectric hosts it on the activity's fragment manager. The test types the date in the picker's
+ * text-input mode and taps its confirm button, so what runs is the listener the dialog registered.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -402,6 +415,54 @@ class GenerateBlockTimetableDialogTest {
             activity.getString(R.string.timetable_generate_next_week_format, nextStart.formattedStringShort, nextEnd.formattedStringShort),
             main.findViewById<TextView>(R.id.withChangesNextWeekRadio)!!.text.toString(),
         )
+    }
+
+    @Test
+    fun `an empty week picked in the date picker shows the wait and syncs the picked week`() {
+        // A Wednesday well inside the profile's school year, which is the picker's constraint: next
+        // week would fall outside it in summer. Mid-week, so the week's Monday has to be worked out.
+        val picked = App.profile.getSchoolYear().start.clone().stepForward(0, 0, 70).weekStart.stepForward(0, 0, 2)
+        val (dlg, main) = open()
+        main.findViewById<RadioGroup>(R.id.weekSelectionRadioGroup)!!.check(R.id.forSelectedWeekRadio)
+        // The picker's text format comes from the default locale; pin the one typed below.
+        val savedLocale = Locale.getDefault()
+        Locale.setDefault(Locale.US)
+        try {
+            main.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+            idle()
+            val picker = activity.supportFragmentManager.findFragmentByTag(GenerateBlockTimetableDialog.TAG)
+            assertTrue("Save did not show the date picker", picker is MaterialDatePicker<*>)
+            val root = (picker as MaterialDatePicker<*>).requireDialog().window!!.decorView
+            root.findViewById<View>(MaterialR.id.mtrl_picker_header_toggle)!!.performClick()
+            idle()
+            val utc = TimeZone.getTimeZone("UTC")
+            val typed = SimpleDateFormat("MM/dd/yyyy", Locale.US).apply { timeZone = utc }
+                .format(java.util.Date(picked.inMillisUtc))
+            editTexts(root).single().setText(typed)
+            idle()
+            val confirm = root.findViewById<View>(MaterialR.id.confirm_button)!!
+            assertTrue("the picker did not accept $typed", confirm.isEnabled)
+            confirm.performClick()
+            awaitDone(dlg)
+        } finally {
+            Locale.setDefault(savedLocale)
+        }
+
+        assertTrue("an empty week picked in the date picker did not show the wait dialog", showing(R.string.please_wait))
+        assertTrue("an empty week picked in the date picker did not start a sync", syncStarted())
+        val task = EventBus.getDefault().getStickyEvent(EdziennikTask::class.java)
+        assertEquals(
+            "the sync was not for the picked week's Monday",
+            picked.weekStart.stringY_m_d,
+            (task!!.request as EdziennikTask.SyncProfileRequest).arguments!!.get("weekStart").asString,
+        )
+        verify(exactly = 1) {
+            dao.getBetweenDatesNow(
+                match { it.stringY_m_d == picked.weekStart.stringY_m_d },
+                match { it.stringY_m_d == picked.weekEnd.stringY_m_d },
+            )
+        }
+        verify(exactly = 1) { dao.getBetweenDatesNow(any(), any()) }
     }
 
     @Test
@@ -1012,6 +1073,12 @@ class GenerateBlockTimetableDialogTest {
             Thread.sleep(5)
         }
         fail("the read never completed")
+    }
+
+    private fun editTexts(view: View): List<EditText> = when (view) {
+        is EditText -> listOf(view)
+        is ViewGroup -> (0 until view.childCount).flatMap { editTexts(view.getChildAt(it)) }
+        else -> emptyList()
     }
 
     private fun titleOf(dialog: Dialog) =
