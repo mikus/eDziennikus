@@ -200,8 +200,9 @@ data class SheetRow(
 // ---- back handling ----
 
 /**
- * navlib's `onBackPressed()` chain, plus the `config.ui.openDrawerOnBackPressed` gate that
- * `MainActivity.kt:1179-1191` wraps around it.
+ * navlib's `onBackPressed()` chain, plus the `config.ui.openDrawerOnBackPressed` gate that used to
+ * wrap it. The gate is no longer a wrapper: `MainActivity.handleBackPressed` passes it in as this
+ * function's `openDrawerOnBack` (`MainActivity.kt:559`) and acts on the outcome (`:561-565`).
  *
  * The [OpenDrawer] outcome is the reason this takes four parameters: with the setting on and
  * nothing open, back OPENS the drawer. Resolve that to [ShellBack.Content] instead and it becomes
@@ -234,9 +235,10 @@ fun shellBackPolicy(
 /**
  * navlib's `decideDrawerMode`, decoded from the AAR: **orientation first**, then width, and the
  * two orientations read different fields - `miniDrawerVisiblePortrait` (the app's
- * `config.ui.miniMenuVisible`) and `miniDrawerVisibleLandscape`, which `MainActivity.kt:323` pins
- * to null forever. Hence: portrait honours the setting and can never be permanent, while landscape
- * ignores it entirely.
+ * `config.ui.miniMenuVisible`) and `miniDrawerVisibleLandscape`, which the app never writes at all:
+ * its only mini-drawer writer is `MainActivity.setMiniDrawerVisible` (`MainActivity.kt:1247-1250`),
+ * and that sets the portrait field alone. Hence: portrait honours the setting and can never be
+ * permanent, while landscape ignores it entirely.
  *
  * | orientation | width | mode |
  * |---|---|---|

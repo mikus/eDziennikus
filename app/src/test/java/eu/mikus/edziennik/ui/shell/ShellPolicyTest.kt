@@ -63,7 +63,7 @@ class ShellPolicyTest {
     /**
      * The row the whole four-parameter signature exists for. `config.ui.openDrawerOnBackPressed`
      * is a shipped, user-togglable setting whose "on" branch OPENS the drawer
-     * (`MainActivity.kt:1179-1191`). Resolve this to [ShellBack.Content] instead and back falls
+     * (`MainActivity.kt:559` passes it in, `:564` opens). Resolve this to [ShellBack.Content] instead and back falls
      * through to `navigateUp()` -> `popBackStack()` false -> `finish()`: the app exits and the
      * setting becomes a visible no-op.
      */
@@ -95,8 +95,9 @@ class ShellPolicyTest {
 
     @Test
     fun `with the setting on and a permanent drawer, back goes to the content`() {
-        // navlib's own `isOpen()` returns true forever in permanent mode, and MainActivity:1147
-        // reads it unguarded on this path - so a permanent drawer reports open and back navigates.
+        // A permanent drawer has no closed state, so MainActivity passes drawerOpen as
+        // `state.drawerState.isOpen || permanent` (MainActivity.kt:557) - deliberately, per its
+        // KDoc at :542-547. So a permanent drawer reports open and back navigates.
         assertEquals(
             ShellBack.Content,
             shellBackPolicy(
@@ -202,8 +203,9 @@ class ShellPolicyTest {
 
     @Test
     fun `landscape from 480 up to 899 is a rail regardless of the setting`() {
-        // navlib reads miniDrawerVisibleLandscape here, which MainActivity:288 pins to null
-        // forever - so the portrait setting has no say in landscape.
+        // navlib reads miniDrawerVisibleLandscape here, and the app never writes it - the only
+        // mini-drawer writer, MainActivity.setMiniDrawerVisible (MainActivity.kt:1247-1250), sets
+        // the portrait field alone. So the portrait setting has no say in landscape.
         for (width in listOf(480, 600, 899)) for (mini in bools) {
             assertEquals(
                 DrawerMode.Mini,
