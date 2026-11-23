@@ -183,6 +183,21 @@ class ApiServiceTaskLifecycleTest {
         assertEquals(1, twice.runCount)
     }
 
+    /** The claim behind keeping request equality: a double-tapped Send of one message is sent once. */
+    @Test fun `an equal message send queued behind a running one is not sent again`() {
+        val holder = ProbeTask(PROFILE_A)
+        service.onApiTask(holder)
+        val first = ProbeTask(PROFILE_B, EdziennikTask.MessageSendRequest(emptySet(), "subject", "text"), completeOnRun = true)
+        val again = ProbeTask(PROFILE_B, EdziennikTask.MessageSendRequest(emptySet(), "subject", "text"), completeOnRun = true)
+        service.onApiTask(first)
+        service.onApiTask(again)
+
+        holder.callback!!.onCompleted()
+
+        assertEquals(1, first.runCount)
+        assertEquals(0, again.runCount)
+    }
+
     /** `b7fc6fcc` widened the dedupe to request equality; that is kept, not narrowed back. */
     @Test fun `an equal request queued behind a running one is not run again`() {
         val holder = ProbeTask(PROFILE_A)
@@ -249,6 +264,7 @@ class ApiServiceTaskLifecycleTest {
 
         assertEquals("the replacement must not be cancelled", 0, replacement.cancelCount)
         assertEquals("and the sync is not over", 0, events.allFinished)
+        assertEquals("nor is the abandoned task's action put to the user", 0, events.userActions.size)
     }
 
     /** Positive control for the four above: the task that IS running still drives the service. */
@@ -293,6 +309,20 @@ class ApiServiceTaskLifecycleTest {
 
         assertEquals(emptyList<Int>(), events.finished)
         assertEquals(0, events.allFinished)
+    }
+
+    /** The fourth cancel site: a response landing during the cancel a ServiceCloseRequest starts. */
+    @Test fun `a task that completes while the service is closing reports no completion`() {
+        val task = ProbeTask(PROFILE_A)
+        service.onApiTask(task)
+        task.onCancel = { task.callback!!.onCompleted() }
+        listen()
+
+        service.onServiceCloseRequest(ServiceCloseRequest())
+
+        assertEquals("fixture: the close cancels the task", 1, task.cancelCount)
+        assertEquals("the closing task reports no completion", emptyList<Int>(), events.finished)
+        assertEquals("one ending, one terminal event", 1, events.allFinished)
     }
 
     @Test fun `a task that completes after the service closed reports nothing`() {

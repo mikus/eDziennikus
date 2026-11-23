@@ -240,7 +240,9 @@ class ApiService : Service() {
      * calls onSuccess() once `data.cancelled` is set. Obeyed, that late call posted a Finished or an
      * error for another task's profile (or -1), cancelled the task that replaced it, and ran runTask()
      * a second time - starting a second task alongside the running one, or posting a second
-     * AllFinished. Dropping it loses no data: Librus.completed() saves before it calls back.
+     * AllFinished. Dropping a completion loses no data: Librus.completed() saves before it calls
+     * back. Dropping a frozen task's critical error does leave its partial data unsaved - as it was
+     * before, when that error cancelled the task that replaced it instead.
      *
      * Not atomic: a call that passes the check just before another thread withdraws ownership still
      * acts. That is a real completion racing a cancel, and the unsynchronised state this service has
@@ -533,10 +535,10 @@ class ApiService : Service() {
         // took the service (FGS reclaim, the Android 15 dataSync budget) and no
         // consumer will ever be told. Two placements are wrong and both compile:
         //   - below the assignment: the condition is always false and this does nothing;
-        //   - inside allCompleted(): runTask()'s serviceClosed arm posts for a task enqueued into a
-        //     closing service, and that post is the only thing clearing the spinner SyncTrigger
-        //     turned on eagerly via markRefreshing(). Guarding there trades a silent no-op for a
-        //     permanently stuck spinner.
+        //   - inside allCompleted(): onApiTask's closed-service guard posts through it for a task
+        //     enqueued into a closing service, and that post is the only thing clearing the spinner
+        //     SyncTrigger turned on eagerly via markRefreshing(). Guarding there trades a silent
+        //     no-op for a permanently stuck spinner.
         if (!serviceClosed)
             EventBus.getDefault().postSticky(ApiTaskAllFinishedEvent())
         serviceClosed = true
