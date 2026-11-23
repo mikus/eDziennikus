@@ -24,10 +24,12 @@ import org.junit.jupiter.api.Test
 
 /**
  * NOTE: The Compose UI test for `AnnouncementsScreen` (Task 5) was deferred — `createComposeRule`
- * fails to host under Robolectric here (`RuntimeException at RoboMonitoringInstrumentation`), a
- * known Robolectric+Compose instrumentation limitation. Per the plan's pre-authorized fallback,
- * the screen's behavior is covered by these ViewModel mapping tests plus the Phase 0 manual matrix;
- * `androidTest` is intentionally not wired up. Revisit when Robolectric/Compose interop improves.
+ * fails to host under Robolectric here (`RuntimeException at RoboMonitoringInstrumentation`). The
+ * limitation is narrower than this note once said: it is the Compose test RULE that cannot resolve
+ * `androidx.activity.ComponentActivity`, not composition under Robolectric, which hosts fine
+ * without the rule (see `CLAUDE.md`'s Compose section). Per the plan's pre-authorized fallback, the
+ * screen's behavior is covered by these ViewModel mapping tests plus the Phase 0 manual matrix;
+ * `androidTest` is intentionally not wired up. The screen-level gap could now be closed.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AnnouncementsViewModelTest {

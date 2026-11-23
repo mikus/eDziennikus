@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  *
  * The other three printers of this same line are NOT gated here and must not be described as
  * test-covered: `EventViewHolder.onBind` binds a `ViewBinding`, `EventDetailsDialog`'s header is
- * inside a composition (`createComposeRule` cannot be hosted here — see `ShellPolicyTest.kt:23-26`)
+ * inside a composition (`createComposeRule` cannot be hosted here — see `ShellPolicyTest.kt:28-33`)
  * and `Notifications.eventNotifications` reads the DAO. All three are covered by the device smoke.
  */
 @RunWith(RobolectricTestRunner::class)

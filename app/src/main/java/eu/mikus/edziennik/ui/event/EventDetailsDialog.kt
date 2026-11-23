@@ -224,7 +224,7 @@ class EventDetailsDialog(
                     // The time stays: no writer derives it from the filing date (see librusEventTime).
                     // The day number and the month would both be today's, so they are replaced by the
                     // label rather than shown. Not gated by a unit test — this is inside a composition
-                    // and createComposeRule cannot be hosted here (ShellPolicyTest.kt:23-26).
+                    // and createComposeRule cannot be hosted here (ShellPolicyTest.kt:28-33).
                     Text(ev.time?.stringHM ?: stringResource(R.string.event_all_day), style = MaterialTheme.typography.labelMedium)
                     if (ev.dateUnknown) {
                         Text(stringResource(R.string.event_date_unknown), style = MaterialTheme.typography.labelMedium)

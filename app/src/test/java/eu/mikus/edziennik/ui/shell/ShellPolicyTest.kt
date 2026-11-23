@@ -21,11 +21,16 @@ import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * The M3 shell's whole decision surface. Compose UI tests cannot run in this project (Robolectric
- * 4.14.1 + compose-bom 2026.06.00 cannot host `createComposeRule`, and there is no
- * `app/src/androidTest`), so this file is the shell swap's ONLY automated coverage - the
- * composables that consume these functions have none. Treat a red test here as a shipped
+ * The M3 shell's whole decision surface, and the shell swap's ONLY automated coverage - no test
+ * hosts the composables that consume these functions. Treat a red test here as a shipped
  * regression, not a stale expectation.
+ *
+ * That is a gap, not an impossibility. What cannot be hosted under Robolectric 4.14.1 +
+ * compose-bom 2026.06.00 is the Compose test RULE: `createComposeRule` fails to resolve
+ * `androidx.activity.ComponentActivity`. A composition itself hosts fine without it -
+ * `EventManualDialogSyncWaitTest` and `GenerateBlockTimetableDialogTest` are the shape, and
+ * `CLAUDE.md`'s Compose section says what such a test can and cannot reach. There is still no
+ * `app/src/androidTest`.
  *
  * Pure Jupiter, no Robolectric: the types reference [NavTarget], whose `fragmentClass` is a
  * `Class<out Fragment>?`, but nothing here ever touches that field.
