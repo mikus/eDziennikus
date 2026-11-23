@@ -139,6 +139,13 @@ class ApiService : Service() {
     private var taskMaximumId = 0
 
     private var taskProfileId = -1
+
+    /**
+     * The one task whose callbacks this service obeys; see [callbackFor]. Set by [runTask] as it starts
+     * a task; withdrawn by [clearTask], and by [cancelRunningTask] before it cancels. Volatile: it is
+     * written on EventBus's ASYNC threads and read on whichever thread a task calls back on.
+     */
+    @Volatile private var callbackOwner: IApiTask? = null
     private var taskProgress = -1f
     private var taskProgressText: String? = null
 
@@ -163,7 +170,7 @@ class ApiService : Service() {
 
         override fun onRequiresUserAction(event: UserActionRequiredEvent) {
             app.userActionManager.sendToUser(event)
-            taskRunning?.cancel()
+            cancelRunningTask()
             clearTask()
             runTask()
         }
@@ -180,7 +187,7 @@ class ApiService : Service() {
             apiError.throwable?.printStackTrace()
 
             if (apiError.isCritical) {
-                taskRunning?.cancel()
+                cancelRunningTask()
                 notification.setCriticalError().post()
                 clearTask()
                 runTask()
@@ -210,6 +217,57 @@ class ApiService : Service() {
             EventBus.getDefault().post(ApiTaskProgressEvent(taskProfileId, taskProgress, taskProgressText))
             notification.setProgressText(taskProgressText).post()
         }
+    }
+
+    /**
+     * [taskCallback], scoped to [task]: a call from a task this service is no longer running is
+     * logged and dropped.
+     *
+     * [taskCallback] acts on the CURRENT task - it stamps an error with [taskProfileId], cancels
+     * [taskRunning], and calls clearTask() and runTask(). But a task keeps its callback after the
+     * service stops running it: [checkIfTaskFrozen] drops a silent task without cancelling it, and a
+     * cancelled Librus task's in-flight response still completes, because LibrusData.nextEndpoint
+     * calls onSuccess() once `data.cancelled` is set. Obeyed, that late call posted a Finished or an
+     * error for another task's profile (or -1), cancelled the task that replaced it, and ran runTask()
+     * a second time - starting a second task alongside the running one, or posting a second
+     * AllFinished. Dropping it loses no data: Librus.completed() saves before it calls back.
+     *
+     * Not atomic: a call that passes the check just before another thread withdraws ownership still
+     * acts. That is a real completion racing a cancel, and the unsynchronised state this service has
+     * always shared across threads.
+     */
+    private fun callbackFor(task: IApiTask) = object : EdziennikCallback {
+        private fun obeyed(what: String): Boolean {
+            if (callbackOwner === task)
+                return true
+            d(TAG, "Ignoring $what from task ${task.taskId}, which this service no longer runs")
+            return false
+        }
+        override fun onCompleted() {
+            if (obeyed("a completion")) taskCallback.onCompleted()
+        }
+        override fun onRequiresUserAction(event: UserActionRequiredEvent) {
+            if (obeyed("a user action ($event)")) taskCallback.onRequiresUserAction(event)
+        }
+        override fun onError(apiError: ApiError) {
+            if (obeyed("an error ($apiError)")) taskCallback.onError(apiError)
+        }
+        override fun onProgress(step: Float) {
+            if (obeyed("progress")) taskCallback.onProgress(step)
+        }
+        override fun onStartProgress(stringRes: Int) {
+            if (obeyed("progress")) taskCallback.onStartProgress(stringRes)
+        }
+    }
+
+    /**
+     * Cancels the running task, having first stopped obeying it. In that order: cancel() can take a
+     * while (Data.saveData() is a multi-DAO flush), and a response landing meanwhile must already be
+     * the late call of a task this service no longer runs - see [callbackFor].
+     */
+    private fun cancelRunningTask() {
+        callbackOwner = null
+        taskRunning?.cancel()
     }
 
     /**
@@ -266,6 +324,7 @@ class ApiService : Service() {
         taskIsRunning = true
         taskRunningId = task.taskId
         taskRunning = task
+        callbackOwner = task
         taskProfileId = task.profileId
         taskProgress = -1f
         taskProgressText = task.taskName
@@ -281,14 +340,15 @@ class ApiService : Service() {
         task.profile?.let { syncingProfiles.add(it) }
 
         taskStartTime = System.currentTimeMillis()
+        val callback = callbackFor(task)
         try {
             when (task) {
-                is EdziennikTask -> task.run(app, taskCallback)
-                is ErrorReportTask -> task.run(app, taskCallback, notification, errorList)
-                is SzkolnyTask -> task.run(taskCallback)
+                is EdziennikTask -> task.run(app, callback)
+                is ErrorReportTask -> task.run(app, callback, notification, errorList)
+                is SzkolnyTask -> task.run(callback)
             }
         } catch (e: Exception) {
-            taskCallback.onError(e.toApiError(TAG))
+            callback.onError(e.toApiError(TAG))
         }
     }
 
@@ -297,7 +357,8 @@ class ApiService : Service() {
      *
      * This usually means it is broken and won't become active again.
      * This drops the service's pointers to the task; it does NOT call IApiTask.cancel(), so the
-     * task itself keeps running until its own HTTP timeout.
+     * task itself keeps running until its own HTTP timeout. Its callbacks are ignored from here on:
+     * see [callbackFor].
      */
     private fun checkIfTaskFrozen() {
         if (System.currentTimeMillis() - lastEventTime > 30*1000) {
@@ -314,6 +375,7 @@ class ApiService : Service() {
         taskIsRunning = false
         taskRunningId = -1
         taskRunning = null
+        callbackOwner = null
         taskProfileId = -1
         taskProgress = -1f
         taskProgressText = null
@@ -400,7 +462,7 @@ class ApiService : Service() {
         // the retry. clearTask() stays after cancel(), because it nulls taskRunning.
         taskQueue.clear()
         try {
-            taskRunning?.cancel()
+            cancelRunningTask()
         } finally {
             clearTask()
             runTask()
@@ -420,7 +482,7 @@ class ApiService : Service() {
         // here (throwSubscriberException defaults to false) and onDestroy's guard would suppress the
         // second chance too, because serviceClosed is already true.
         try {
-            taskRunning?.cancel()
+            cancelRunningTask()
         } finally {
             allCompleted()
         }

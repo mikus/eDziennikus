@@ -3,6 +3,7 @@
  */
 package eu.mikus.edziennik.data.api
 
+import android.os.Bundle
 import eu.mikus.edziennik.App
 import eu.mikus.edziennik.data.api.edziennik.EdziennikTask
 import eu.mikus.edziennik.data.api.events.ApiTaskAllFinishedEvent
@@ -11,7 +12,9 @@ import eu.mikus.edziennik.data.api.events.ApiTaskFinishedEvent
 import eu.mikus.edziennik.data.api.events.ApiTaskProgressEvent
 import eu.mikus.edziennik.data.api.events.UserActionRequiredEvent
 import eu.mikus.edziennik.data.api.events.requests.ServiceCloseRequest
+import eu.mikus.edziennik.data.api.events.requests.TaskCancelRequest
 import eu.mikus.edziennik.data.api.interfaces.EdziennikCallback
+import eu.mikus.edziennik.data.api.models.ApiError
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.junit.After
@@ -110,6 +113,15 @@ class ApiServiceTaskLifecycleTest {
     /** Registered non-sticky AFTER the setup a test does not want counted. */
     private fun listen() = EventBus.getDefault().register(events)
 
+    /** Starts [old], then lets it go silent past the 30 s freeze limit and enqueues [replacement],
+     *  whose `runTask()` drops [old] and starts [replacement]. */
+    private fun freezeAndReplace(old: ProbeTask, replacement: ProbeTask) {
+        service.onApiTask(old)
+        ApiService.lastEventTime = System.currentTimeMillis() - 31_000
+        service.onApiTask(replacement)
+        assertEquals("fixture: the replacement must be running", 1, replacement.runCount)
+    }
+
     /* ---------- item 108: an enqueue the service will not run still ends the caller's sync ---------- */
 
     @Test fun `a request deduplicated into a finished service still ends the caller's sync`() {
@@ -172,6 +184,115 @@ class ApiServiceTaskLifecycleTest {
 
         assertEquals(1, first.runCount)
         assertEquals(0, equal.runCount)
+    }
+
+    /* ---------- item 112: a task the service dropped as frozen no longer drives it ---------- */
+
+    @Test fun `a frozen task's late completion does not finish the task that replaced it`() {
+        val old = ProbeTask(PROFILE_A)
+        val replacement = ProbeTask(PROFILE_B)
+        freezeAndReplace(old, replacement)
+        listen()
+
+        old.callback!!.onCompleted()
+
+        assertEquals("no task finished: the replacement is still running", emptyList<Int>(), events.finished)
+        assertEquals("and the sync is not over", 0, events.allFinished)
+    }
+
+    @Test fun `a frozen task's late error is neither stamped on nor cancels the task that replaced it`() {
+        val old = ProbeTask(PROFILE_A)
+        val replacement = ProbeTask(PROFILE_B)
+        freezeAndReplace(old, replacement)
+        listen()
+
+        old.callback!!.onError(ApiError("T", ERROR_REQUEST_FAILURE))
+
+        assertEquals("no error may be reported against the replacement", emptyList<Int?>(), events.errors)
+        assertEquals("the replacement must not be cancelled", 0, replacement.cancelCount)
+        assertEquals("and the sync is not over", 0, events.allFinished)
+    }
+
+    @Test fun `a frozen task's late progress is not reported as the replacement's`() {
+        val old = ProbeTask(PROFILE_A)
+        val replacement = ProbeTask(PROFILE_B)
+        freezeAndReplace(old, replacement)
+        listen()
+
+        old.callback!!.onProgress(10f)
+        old.callback!!.onStartProgress(eu.mikus.edziennik.R.string.edziennik_progress_endpoint_student_info)
+
+        assertEquals(emptyList<Int>(), events.progress)
+    }
+
+    @Test fun `a frozen task's late user-action request does not cancel the task that replaced it`() {
+        val old = ProbeTask(PROFILE_A)
+        val replacement = ProbeTask(PROFILE_B)
+        freezeAndReplace(old, replacement)
+        listen()
+
+        old.callback!!.onRequiresUserAction(
+            UserActionRequiredEvent(PROFILE_A, UserActionRequiredEvent.Type.RECAPTCHA, Bundle(), 0),
+        )
+
+        assertEquals("the replacement must not be cancelled", 0, replacement.cancelCount)
+        assertEquals("and the sync is not over", 0, events.allFinished)
+    }
+
+    /** Positive control for the four above: the task that IS running still drives the service. */
+    @Test fun `the replacement's own callbacks are still obeyed`() {
+        val old = ProbeTask(PROFILE_A)
+        val replacement = ProbeTask(PROFILE_B)
+        freezeAndReplace(old, replacement)
+        listen()
+
+        replacement.callback!!.onProgress(10f)
+        replacement.callback!!.onError(ApiError("T", ERROR_REQUEST_FAILURE).setCritical(false))
+        replacement.callback!!.onCompleted()
+
+        assertEquals(listOf(PROFILE_B), events.progress)
+        assertEquals(listOf<Int?>(PROFILE_B), events.errors)
+        assertEquals("its own Finished, then the queue tail's", listOf(PROFILE_B, -1), events.finished)
+        assertEquals(1, events.allFinished)
+    }
+
+    /* ---------- item 116: a task the service is cancelling reports no completion ---------- */
+
+    /** The narrow race: the in-flight response lands during cancel()'s save, before clearTask(). */
+    @Test fun `a task that completes while it is being cancelled reports no completion`() {
+        val task = ProbeTask(PROFILE_A)
+        service.onApiTask(task)
+        task.onCancel = { task.callback!!.onCompleted() }
+        listen()
+
+        service.onTaskCancelRequest(TaskCancelRequest(1))
+
+        assertEquals("only the queue tail finishes, not the cancelled task", listOf(-1), events.finished)
+        assertEquals("one ending, one terminal event", 1, events.allFinished)
+    }
+
+    @Test fun `a cancelled task that completes after the cancel reports nothing`() {
+        val task = ProbeTask(PROFILE_A)
+        service.onApiTask(task)
+        service.onTaskCancelRequest(TaskCancelRequest(1))
+        listen()
+
+        task.callback!!.onCompleted()
+
+        assertEquals(emptyList<Int>(), events.finished)
+        assertEquals(0, events.allFinished)
+    }
+
+    @Test fun `a task that completes after the service closed reports nothing`() {
+        val task = ProbeTask(PROFILE_A)
+        service.onApiTask(task)
+        service.onServiceCloseRequest(ServiceCloseRequest())
+        listen()
+
+        task.callback!!.onCompleted()
+
+        assertEquals(emptyList<Int>(), events.finished)
+        assertEquals(0, events.allFinished)
     }
 
     private companion object {

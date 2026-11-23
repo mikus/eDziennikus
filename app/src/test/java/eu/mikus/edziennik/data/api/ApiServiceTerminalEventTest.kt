@@ -127,8 +127,9 @@ class ApiServiceTerminalEventTest {
     /**
      * Deliberately not named "no second terminal event": it covers the `stopSelf()` -> `onDestroy`
      * path only. It CANNOT see the late-callback route, where a cancelled task's HTTP call returns
-     * after the service stopped and posts again - [HangingTask] never calls back. That route is
-     * known, accepted and harmless across all five subscribers; it is simply not tested here.
+     * after the service stopped and posts again - [HangingTask] never calls back. That route used to
+     * post a second terminal event; since items 112/116 a task the service has cancelled or closed is
+     * no longer obeyed, and [ApiServiceTaskLifecycleTest] pins that.
      */
     @Test fun `the close route does not also post from onDestroy`() {
         val probe = Probe()
