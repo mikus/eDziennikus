@@ -60,6 +60,7 @@ class ApiServiceTaskLifecycleTest {
         profileId: Int,
         request: Any = Any(),
         private val completeOnRun: Boolean = false,
+        private val throwOnRun: Boolean = false,
     ) : EdziennikTask(profileId, request) {
         var callback: EdziennikCallback? = null
         var runCount = 0
@@ -71,7 +72,18 @@ class ApiServiceTaskLifecycleTest {
             runCount++
             callback = taskCallback
             if (completeOnRun) taskCallback.onCompleted()
+            if (throwOnRun) throw IllegalStateException("simulated failure after completing")
         }
+    }
+
+    /** Runs [onPrepare] inside runTask()'s `prepare()` call, which comes before the task is made the
+     *  running one. Not `ProbeTask`'s subclass: that class is private and final. */
+    private class PrepareHookTask(profileId: Int, private val onPrepare: () -> Unit) :
+        EdziennikTask(profileId, Any()) {
+        var runCount = 0
+        override fun prepare(app: App) { taskName = "prepare hook $profileId"; onPrepare() }
+        override fun cancel() {}
+        override fun run(app: App, taskCallback: EdziennikCallback) { runCount++ }
     }
 
     /** Equal by value, as most of `EdziennikTask`'s request classes are. */
@@ -293,6 +305,73 @@ class ApiServiceTaskLifecycleTest {
 
         assertEquals(emptyList<Int>(), events.finished)
         assertEquals(0, events.allFinished)
+    }
+
+    /* ---------- the same rule on the routes the tests above do not reach ---------- */
+
+    /**
+     * A second completion from a task that already completed - Librus once ran two downloaders per
+     * attachment, and the loser's late completed() did exactly this - landing while runTask() prepares
+     * the next task, after clearTask() and before the next task becomes the owner.
+     */
+    @Test fun `a task's second completion while the next task is prepared is ignored`() {
+        val first = ProbeTask(PROFILE_A)
+        val next = PrepareHookTask(PROFILE_B) { first.callback!!.onCompleted() }
+        service.onApiTask(first)
+        service.onApiTask(next)
+        listen()
+
+        first.callback!!.onCompleted()
+
+        assertEquals("fixture: the next task must be running", 1, next.runCount)
+        assertEquals("one completion, reported once", listOf(PROFILE_A), events.finished)
+        assertEquals("and the next task is still running", 0, events.allFinished)
+    }
+
+    /** A task that throws after it already completed: the `catch` in runTask() reports for the task
+     *  that threw, which by then is no longer the one running. */
+    @Test fun `a task that throws after completing does not fail the task that follows it`() {
+        val holder = ProbeTask(PROFILE_A)
+        val thrower = ProbeTask(PROFILE_A, completeOnRun = true, throwOnRun = true)
+        val follower = ProbeTask(PROFILE_B)
+        service.onApiTask(holder)
+        service.onApiTask(thrower)
+        service.onApiTask(follower)
+        listen()
+
+        holder.callback!!.onCompleted()
+
+        assertEquals("fixture: the follower must be running", 1, follower.runCount)
+        assertEquals("no error may be reported against the follower", emptyList<Int?>(), events.errors)
+        assertEquals("the follower must not be cancelled", 0, follower.cancelCount)
+    }
+
+    @Test fun `a task that completes while it is cancelled for a user action reports no completion`() {
+        val task = ProbeTask(PROFILE_A)
+        service.onApiTask(task)
+        task.onCancel = { task.callback!!.onCompleted() }
+        listen()
+
+        task.callback!!.onRequiresUserAction(
+            UserActionRequiredEvent(PROFILE_A, UserActionRequiredEvent.Type.RECAPTCHA, Bundle(), 0),
+        )
+
+        assertEquals("fixture: the user action cancels the task", 1, task.cancelCount)
+        assertEquals("only the queue tail finishes", listOf(-1), events.finished)
+        assertEquals("one ending, one terminal event", 1, events.allFinished)
+    }
+
+    @Test fun `a task that completes while it is cancelled for a critical error reports no completion`() {
+        val task = ProbeTask(PROFILE_A)
+        service.onApiTask(task)
+        task.onCancel = { task.callback!!.onCompleted() }
+        listen()
+
+        task.callback!!.onError(ApiError("T", ERROR_REQUEST_FAILURE))
+
+        assertEquals("fixture: the critical error cancels the task", 1, task.cancelCount)
+        assertEquals("only the queue tail finishes", listOf(-1), events.finished)
+        assertEquals("one ending, one terminal event", 1, events.allFinished)
     }
 
     private companion object {
