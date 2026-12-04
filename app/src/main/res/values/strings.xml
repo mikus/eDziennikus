@@ -1495,6 +1495,7 @@
     <string name="timetable_config_show_events">Pokazuj wydarzenia przy lekcjach</string>
     <string name="timetable_config_show_attendance">Pokazuj rodzaj obecności na lekcji</string>
     <string name="timetable_config_color_subject_name">Koloruj nazwę przedmiotu</string>
+    <string name="timetable_config_show_extra_lessons">Pokazuj zajęcia dodatkowe (DZD)</string>
     <string name="timetable_config_trim_hour_range">Nie pokazuj godzin bez lekcji</string>
     <string name="oauth_dialog_title">Zaloguj się</string>
     <string name="recaptcha_dialog_title">reCAPTCHA</string>

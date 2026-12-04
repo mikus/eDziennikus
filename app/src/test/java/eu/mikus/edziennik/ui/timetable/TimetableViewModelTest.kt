@@ -35,7 +35,7 @@ class TimetableViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
     private val date = Date(2026, 6, 1)
-    private val cfg = TimetableDayBuilder.Config(false, true, true, 6, 19)
+    private val cfg = TimetableDayBuilder.Config(false, true, true, true, 6, 19)
 
     private fun lesson(type: Int = Lesson.TYPE_NORMAL, seen: Boolean = true): LessonFull = mockk(relaxed = true) {
         every { this@mockk.type } returns type
