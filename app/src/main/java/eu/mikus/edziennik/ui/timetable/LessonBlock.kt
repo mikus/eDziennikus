@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable
 import android.text.Spanned
 import android.widget.ImageView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -118,6 +119,18 @@ fun LessonBlock(
                         CommunityMaterial.Icon3.cmd_playlist_edit
                     IconicsIcon(noteIcon, contentDescription = null, sizeDp = 16, tint = onSubjectSecondary)
                     Spacer(Modifier.width(4.dp))
+                }
+                if (lesson.isExtra) {
+                    Text(
+                        text = stringResource(R.string.timetable_lesson_extra),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = onSubject,
+                        modifier = Modifier
+                            .padding(top = 3.dp)
+                            .border(1.dp, onSubjectSecondary, AnnotationShape)
+                            .padding(horizontal = 4.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
                 }
                 Text(
                     text = subjectText(

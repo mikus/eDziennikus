@@ -1200,6 +1200,7 @@
     <string name="timetable_lesson_cancelled">Lekcja odwołana</string>
     <string name="timetable_lesson_change">Zastępstwo</string>
     <string name="timetable_lesson_change_format">Zastępstwo: zamiast %s</string>
+    <string name="timetable_lesson_extra" translatable="false">DZD</string>
     <string name="timetable_lesson_shifted">Lekcja przeniesiona na inny termin</string>
     <string name="timetable_lesson_shifted_from">Lekcja przeniesiona z innego terminu</string>
     <string name="timetable_lesson_shifted_from_other_day">Lekcja przeniesiona z dnia %s, godz. %s</string>
