@@ -28,6 +28,7 @@ class TimetableDayBuilderTest {
         trimHourRange = false,
         showEvents = true,
         showAttendance = true,
+        showExtraLessons = true,
         defaultStartHour = 6,
         defaultEndHour = 19,
     )
@@ -46,6 +47,7 @@ class TimetableDayBuilderTest {
         classroom: String? = "12", oldClassroom: String? = "12",
         oldSubjectName: String? = "Old", oldTeacherName: String? = "OldT",
         lessonDate: Date? = date, oldDate: Date? = date,
+        isExtra: Boolean = false,
     ): LessonFull = mockk(relaxed = true) {
         every { this@mockk.id } returns id
         every { this@mockk.type } returns type
@@ -65,6 +67,7 @@ class TimetableDayBuilderTest {
         every { this@mockk.oldTeacherName } returns oldTeacherName
         every { this@mockk.date } returns lessonDate
         every { this@mockk.oldDate } returns oldDate
+        every { this@mockk.isExtra } returns isExtra
     }
 
     private fun event(time: Time?): EventFull = mockk(relaxed = true) {
@@ -138,6 +141,23 @@ class TimetableDayBuilderTest {
 
         val off = TimetableDayBuilder.build(date, listOf(l), events, emptyList(), cfg.copy(showEvents = false)) as TimetableDayUiState.Content
         assertTrue(off.blocks[0].events.isEmpty())
+    }
+
+    @Test
+    fun `extra lessons are gated by config`() {
+        val lessons = listOf(lesson(id = 1), lesson(id = 2, start = Time(13, 25, 0), end = Time(15, 0, 0), isExtra = true))
+        val on = TimetableDayBuilder.build(date, lessons, emptyList(), emptyList(), cfg) as TimetableDayUiState.Content
+        assertEquals(2, on.blocks.size)
+
+        val off = TimetableDayBuilder.build(date, lessons, emptyList(), emptyList(), cfg.copy(showExtraLessons = false)) as TimetableDayUiState.Content
+        assertEquals(1, off.blocks.size)
+    }
+
+    @Test
+    fun `a day with only hidden extra lessons has no lessons`() {
+        val lessons = listOf(lesson(id = 1, type = Lesson.TYPE_NO_LESSONS), lesson(id = 2, isExtra = true))
+        val off = TimetableDayBuilder.build(date, lessons, emptyList(), emptyList(), cfg.copy(showExtraLessons = false))
+        assertTrue(off is TimetableDayUiState.NoLessons)
     }
 
     @Test

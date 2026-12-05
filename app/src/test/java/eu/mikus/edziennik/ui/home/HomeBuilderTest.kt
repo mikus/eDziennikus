@@ -8,6 +8,7 @@ import eu.mikus.edziennik.config.ProfileConfigUI
 import eu.mikus.edziennik.data.db.enums.FeatureType
 import eu.mikus.edziennik.data.db.full.EventFull
 import eu.mikus.edziennik.data.db.full.GradeFull
+import eu.mikus.edziennik.data.db.full.LessonFull
 import eu.mikus.edziennik.data.db.entity.Note
 import eu.mikus.edziennik.utils.models.Date
 import io.mockk.every
@@ -26,7 +27,7 @@ class HomeBuilderTest {
         agendaSubjectImportant = false,
         homeEventsLimit = ProfileConfigUI.MAX_HOME_EVENTS_LIMIT, homeEventsWeeks = 4,
         homeGradesWeeks = ProfileConfigUI.MAX_HOME_GRADES_WEEKS,
-        bellSyncDiffMillis = 0L, countInSeconds = false, notPublic = false,
+        bellSyncDiffMillis = 0L, countInSeconds = false, notPublic = false, showExtraLessons = true,
     )
     private val noData = HomeBuilder.Data(
         luckyNumber = null, events = emptyList(), grades = emptyList(), notes = emptyList(), timetableLessons = emptyList(),
@@ -72,6 +73,20 @@ class HomeBuilderTest {
     fun `timetable maps to native Timetable variant`() {
         val content = build(listOf(model(HomeCard.CARD_TIMETABLE)))
         assertTrue(content.cards.single() is HomeCardUi.Timetable)
+    }
+
+    @Test
+    fun `timetable card leaves out extra lessons when they are hidden`() {
+        val regular: LessonFull = mockk(relaxed = true) { every { isExtra } returns false }
+        val extra: LessonFull = mockk(relaxed = true) { every { isExtra } returns true }
+        val data = noData.copy(timetableLessons = listOf(regular, extra))
+
+        val on = build(listOf(model(HomeCard.CARD_TIMETABLE)), data = data).cards.single() as HomeCardUi.Timetable
+        assertEquals(listOf(regular, extra), on.lessons)
+
+        val off = build(listOf(model(HomeCard.CARD_TIMETABLE)), config = cfg.copy(showExtraLessons = false), data = data)
+            .cards.single() as HomeCardUi.Timetable
+        assertEquals(listOf(regular), off.lessons)
     }
 
     @Test
