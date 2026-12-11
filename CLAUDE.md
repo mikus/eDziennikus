@@ -281,3 +281,4 @@ There is no Play AAB upload, no nightly cron, and no Discord/Firebase distributi
 - **R8 full mode is off** (`android.enableR8.fullMode=false`). Don't rely on aggressive shrinking in release builds.
 - **`android.enableJetifier=true`** is on for transitively-pulled legacy support libs.
 - **All commit messages in this repo follow `[Area] Title` convention** (e.g., `[UI] …`, `[API/Librus] …`, `[Actions] …`, `[Gradle] …`). Match the prefix style when adding commits.
+- **Never state a document's own size or checksum inside that document.** The edit that would refresh the figure is the edit that invalidates it, so a self-stamp is the one claim a later pass is *guaranteed* to break — silently, because nothing re-reads it. Stamp an artefact **outside** the document instead (a source file, a blob at a revision, a capture), or state the **delta** (`+24 / −10`; `+1,239 comment characters`), which stays true however the prose around it is later reflowed.
