@@ -1110,10 +1110,18 @@ class ApiServiceTaskLifecycleTest {
      * `t2.state == Thread.State.WAITING`, which is true for a thread waiting on ANYTHING; that was
      * sound only because of how this fixture happens to be built - thread 2 does exactly one thing
      * after the latch, and that method's first statement takes the lock - so it argued from the body
-     * below rather than from the assertion. The two gates agree on every lock-removal mutant measured
-     * - false together where the service takes no lock at all, so that the second disjunct carries the
-     * overlap, and true together where thread 2 ends up blocked on a lock still held elsewhere - so the
-     * change moves no mutant's kill path; what it buys is that a TRUE first disjunct now means what it
+     * below rather than from the assertion. The two gates agree on all three lock-removal mutants
+     * measured in item 156's mutation run (L2, L3, L6; see `e25ae594`), and across those three which
+     * way they agree is decided by WHICH of the service's nine `lock.withLock` sites a mutant removes.
+     * The chain's own hold is the `callbackFor` site thread 1 is parked inside (`ApiService.kt:367`);
+     * a mutant that removes THAT site leaves thread 1 holding nothing, so thread 2 is never
+     * made to wait and both gates are false - L6, which removes all nine, and equally L2, which
+     * removes only the five `callbackFor` sites and leaves `onApiTask`, `onTaskCancelRequest`,
+     * `onServiceCloseRequest` and `onDestroy` locking, so "takes no lock at all" is not what puts a
+     * mutant there. A mutant that LEAVES that site and removes the cancel's own entry site instead
+     * - L3, `onTaskCancelRequest` only - lets thread 2 run the cancel on into a `callbackFor`
+     * site that still locks, where it blocks and genuinely queues: both gates true. So the change
+     * moves no mutant's kill path; what it buys is that a TRUE first disjunct now means what it
      * says, whatever the body below is later changed to. Measured, not argued: a fixture-drift mutant
      * that parks thread 2 on an unrelated latch, so that nothing is queued on the lock for the whole
      * of the window this gate samples, passed this test with the thread-state gate and reddens it here.
@@ -1195,12 +1203,18 @@ class ApiServiceTaskLifecycleTest {
         val held = "(the cancel ran while the chain held the service: $cancelRanWhileHeld," +
             " thread 2 queued on the service's lock: $t2QueuedOnLock, its state then: $t2State)"
         // The overlap this test is built on, asserted rather than merely reported: thread 2 was inside
-        // onTaskCancelRequest while thread 1 held the chain - queued on the lock if the service takes
-        // one, through to the end if it does not. Both false means thread 2 never got there and
-        // everything below would be vacuous. The disjunction is load-bearing: a service that takes no
-        // lock queues nobody, so the second disjunct is the only one a lock-removal mutant can satisfy,
-        // and dropping it would make those mutants die HERE - a fixture failure reads "bad host" - in
-        // place of the behaviour assertions below. t2State is reported and never asserted; it is the
+        // onTaskCancelRequest while thread 1 held the chain - queued on the lock if the site
+        // thread 1 is parked inside still takes one, through to the end if it does not. Both
+        // false means thread 2 never got there and everything below would be vacuous. The
+        // disjunction is load-bearing in BOTH directions: over the three lock-removal mutants
+        // item 156's run measured (L2, L3, L6; see `e25ae594`), each disjunct is the sole carrier
+        // for at least one of them. L3 removes only onTaskCancelRequest's own `lock.withLock`
+        // and leaves the one thread 1 is parked inside, so thread 2 blocks on it and really
+        // is queued: t2QueuedOnLock alone carries L3, cancelRanWhileHeld being false. L2 and
+        // L6 remove the site thread 1 is parked inside, so thread 2 is never made to wait and
+        // cancelRanWhileHeld alone carries them. Dropping EITHER disjunct would therefore move
+        // some of those mutants' deaths HERE - a fixture failure reads "bad host" - in place
+        // of the behaviour assertions below. t2State is reported and never asserted; it is the
         // diagnostic the old gate used as its proposition.
         assertTrue("fixture: the cancel must overlap the chain $held", t2QueuedOnLock || cancelRanWhileHeld)
 
