@@ -1111,20 +1111,23 @@ class ApiServiceTaskLifecycleTest {
      * sound only because of how this fixture happens to be built - thread 2 does exactly one thing
      * after the latch, and that method's first statement takes the lock - so it argued from the body
      * below rather than from the assertion. The two gates agree on all three lock-removal mutants
-     * measured in item 156's mutation run (L2, L3, L6; see `e25ae594`), and across those three which
-     * way they agree is decided by WHICH of the service's nine `lock.withLock` sites a mutant removes.
-     * The chain's own hold is the `callbackFor` site thread 1 is parked inside (`ApiService.kt:367`);
-     * a mutant that removes THAT site leaves thread 1 holding nothing, so thread 2 is never
-     * made to wait and both gates are false - L6, which removes all nine, and equally L2, which
-     * removes only the five `callbackFor` sites and leaves `onApiTask`, `onTaskCancelRequest`,
-     * `onServiceCloseRequest` and `onDestroy` locking, so "takes no lock at all" is not what puts a
-     * mutant there. A mutant that LEAVES that site and removes the cancel's own entry site instead
-     * - L3, `onTaskCancelRequest` only - lets thread 2 run the cancel on into a `callbackFor`
-     * site that still locks, where it blocks and genuinely queues: both gates true. So the change
-     * moves no mutant's kill path; what it buys is that a TRUE first disjunct now means what it
-     * says, whatever the body below is later changed to. Measured, not argued: a fixture-drift mutant
-     * that parks thread 2 on an unrelated latch, so that nothing is queued on the lock for the whole
-     * of the window this gate samples, passed this test with the thread-state gate and reddens it here.
+     * measured in item 156's mutation run (L2, L3, L6; see `e25ae594`), and across those three
+     * which way they agree is decided by WHICH of the service's nine `lock.withLock` sites a mutant
+     * removes. The chain's own hold is the `callbackFor` site thread 1 is parked inside
+     * (`ApiService.kt:367`); a mutant that removes THAT site leaves thread 1 holding nothing, so
+     * thread 2 is never made to wait and both gates - old and new - are false: L6, which removes
+     * all nine, and equally L2, which removes only the five `callbackFor` sites and leaves
+     * `onApiTask`, `onTaskCancelRequest`, `onServiceCloseRequest` and `onDestroy` locking, so
+     * "takes no lock at all" is not what puts a mutant there. A mutant that LEAVES that site and
+     * removes the cancel's own entry site instead - L3, `onTaskCancelRequest` only - lets thread 2
+     * run the cancel on into a `callbackFor` site that still locks, where it blocks and genuinely
+     * queues: both gates - old and new - are true. So the comparison is per mutant, the old gate's
+     * verdict beside the new one's: of the three lock-removal mutants, none changes which assertion
+     * of this test goes red. What the swap buys is that a TRUE first disjunct now means what it
+     * says, whatever the body below is later changed to. That bound is load-bearing. Measured, not
+     * argued: outside those three, a fixture-drift mutant that parks thread 2 on an unrelated
+     * latch, so that nothing is queued on the lock for the whole of the window this gate samples,
+     * passed this test with the thread-state gate and reddens it here.
      *
      * The poll below is safe for a DIFFERENT reason than the onDestroy test's. There the observer
      * (thread 1) HELD the lock, so the window could not close under it. Here the observer is main and
