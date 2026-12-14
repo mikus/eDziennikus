@@ -100,6 +100,7 @@ class TimetableViewModel(
                     trimHourRange = it.timetableTrimHourRange,
                     showEvents = it.timetableShowEvents,
                     showAttendance = it.timetableShowAttendance,
+                    showExtraLessons = it.timetableShowExtraLessons,
                     defaultStartHour = defaultStartHour,
                     defaultEndHour = defaultEndHour,
                 )

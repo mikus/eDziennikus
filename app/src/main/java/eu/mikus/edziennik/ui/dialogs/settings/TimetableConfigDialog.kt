@@ -57,6 +57,8 @@ private fun TimetableConfigContent(app: App) {
             var showAttendance by remember { mutableStateOf(cfg.timetableShowAttendance) }
             CheckboxRow(R.string.timetable_config_show_attendance, showAttendance) { showAttendance = it; cfg.timetableShowAttendance = it }
         }
+        var showExtraLessons by remember { mutableStateOf(cfg.timetableShowExtraLessons) }
+        CheckboxRow(R.string.timetable_config_show_extra_lessons, showExtraLessons) { showExtraLessons = it; cfg.timetableShowExtraLessons = it }
         var colorSubject by remember { mutableStateOf(cfg.timetableColorSubjectName) }
         CheckboxRow(R.string.timetable_config_color_subject_name, colorSubject) { colorSubject = it; cfg.timetableColorSubjectName = it }
         var trimHours by remember { mutableStateOf(cfg.timetableTrimHourRange) }

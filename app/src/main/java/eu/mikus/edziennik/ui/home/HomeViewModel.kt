@@ -123,6 +123,7 @@ internal fun readHomeInputs(
             bellSyncDiffMillis = bellSyncDiffMillis,
             countInSeconds = tt.countInSeconds,
             notPublic = notPublic,
+            showExtraLessons = ui.timetableShowExtraLessons,
         ),
     )
 }

@@ -190,7 +190,8 @@ class WidgetTimetableProvider : AppWidgetProvider() {
             // search for lessons to display
             val timetableDate = Date.getToday()
             var checkedDays = 0
-            val profileLessons = lessonList.filter { it.profileId == profile.id }
+            val showExtraLessons = profile.config.ui.timetableShowExtraLessons
+            val profileLessons = lessonList.filter { it.profileId == profile.id && (showExtraLessons || !it.isExtra) }
             var lessons = profileLessons.filter {
                 it.displayDate == timetableDate
                         /*&& it.displayEndTime > now*/

@@ -48,7 +48,7 @@ class HomeViewModelTest {
         agendaSubjectImportant = false,
         homeEventsLimit = ProfileConfigUI.MAX_HOME_EVENTS_LIMIT, homeEventsWeeks = 4,
         homeGradesWeeks = ProfileConfigUI.MAX_HOME_GRADES_WEEKS,
-        bellSyncDiffMillis = 0L, countInSeconds = false, notPublic = false,
+        bellSyncDiffMillis = 0L, countInSeconds = false, notPublic = false, showExtraLessons = true,
     )
     private val defaultInputs = HomeInputs(updateAvailable = false, locked = false, config = cfg)
     private val allFeatures = setOf(FeatureType.LUCKY_NUMBER, FeatureType.TIMETABLE, FeatureType.AGENDA, FeatureType.GRADES)
