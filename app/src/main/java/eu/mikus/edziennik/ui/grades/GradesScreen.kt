@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -91,12 +92,12 @@ private fun GradesList(
     LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(vertical = 8.dp)) {
         state.subjects.forEach { subject ->
             item(key = "s${subject.subjectId}") {
-                SubjectHeader(subject, formatters, onItemSeen) { onSubjectToggle(subject.subjectId) }
+                SubjectHeader(subject, formatters, onItemSeen, onGradeClick) { onSubjectToggle(subject.subjectId) }
             }
             if (subject.expanded) {
                 subject.semesters.forEach { semester ->
                     item(key = "s${subject.subjectId}-sem${semester.number}") {
-                        SemesterHeader(semester, formatters, onItemSeen,
+                        SemesterHeader(semester, formatters, onItemSeen, onGradeClick,
                             onToggle = { onSemesterToggle(subject.subjectId, semester.number) },
                             onEditor = { onEditorClick(subject.subjectId, semester.number) })
                     }
@@ -127,6 +128,7 @@ private fun SubjectHeader(
     subject: SubjectItem,
     formatters: GradesFormatters,
     onItemSeen: (GradeFull) -> Unit,
+    onGradeClick: (GradeFull) -> Unit,
     onToggle: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -143,7 +145,7 @@ private fun SubjectHeader(
         if (subject.expanded) {
             Text(formatters.yearSummaryText(subject.gradeCount, subject.averages).toString(),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            ProposedFinalRow(subject.proposedGrade, subject.finalGrade, formatters.gradeColor, onItemSeen)
+            ProposedFinalRow(subject.proposedGrade, subject.finalGrade, formatters.gradeColor, onItemSeen, onGradeClick)
         } else {
             val previewed = subject.semesters.firstOrNull { it.number == subject.firstNonEmptySemesterNumber }
                 ?: subject.semesters.firstOrNull()   // matches the builder's "else first" rule for firstNonEmptySemesterNumber
@@ -166,7 +168,7 @@ private fun SubjectHeader(
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    ProposedFinalRow(subject.proposedGrade, subject.finalGrade, formatters.gradeColor, onItemSeen)
+                    ProposedFinalRow(subject.proposedGrade, subject.finalGrade, formatters.gradeColor, onItemSeen, onGradeClick)
                 }
             }
         }
@@ -178,6 +180,7 @@ private fun SemesterHeader(
     semester: SemesterItem,
     formatters: GradesFormatters,
     onItemSeen: (GradeFull) -> Unit,
+    onGradeClick: (GradeFull) -> Unit,
     onToggle: () -> Unit,
     onEditor: () -> Unit,
 ) {
@@ -192,7 +195,7 @@ private fun SemesterHeader(
             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 8.dp))
         }
-        ProposedFinalRow(semester.proposedGrade, semester.finalGrade, formatters.gradeColor, onItemSeen)
+        ProposedFinalRow(semester.proposedGrade, semester.finalGrade, formatters.gradeColor, onItemSeen, onGradeClick)
         if (!semester.hideEditor) {
             IconicsIcon(CommunityMaterial.Icon.cmd_calculator, contentDescription = null,
                 modifier = Modifier.clickable(onClick = onEditor).padding(start = 8.dp))
@@ -261,16 +264,38 @@ private fun ProposedFinalRow(
     final: GradeFull?,
     gradeColor: (Grade) -> Color,
     onItemSeen: (GradeFull) -> Unit,
+    onGradeClick: (GradeFull) -> Unit,
 ) {
     if (proposed == null && final == null) return
     Row(verticalAlignment = Alignment.CenterVertically) {
         proposed?.let {
             LaunchedEffect(it.id) { onItemSeen(it) }
-            GradePill(it, gradeColor(it), modifier = Modifier.padding(end = 4.dp))
+            ProposedFinalPill(it, gradeColor(it), onGradeClick, Modifier.padding(end = 4.dp))
         }
         final?.let {
             LaunchedEffect(it.id) { onItemSeen(it) }
-            GradePill(it, gradeColor(it))
+            ProposedFinalPill(it, gradeColor(it), onGradeClick)
+        }
+    }
+}
+
+/** A proposed/final pill that opens its grade's details; a non-blank teacher note shows a comment marker. */
+@Composable
+private fun ProposedFinalPill(
+    grade: GradeFull,
+    color: Color,
+    onClick: (GradeFull) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.clickable { onClick(grade) }) {
+        GradePill(grade, color)
+        if (!grade.description.isNullOrBlank()) {
+            IconicsIcon(
+                CommunityMaterial.Icon.cmd_comment_text,
+                contentDescription = stringResource(R.string.dialog_grade_details_description),
+                sizeDp = 12,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 2.dp),
+            )
         }
     }
 }
