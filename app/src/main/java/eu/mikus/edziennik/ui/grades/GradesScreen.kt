@@ -268,8 +268,8 @@ private fun ProposedFinalRow(
 ) {
     if (proposed == null && final == null) return
     // When either pill carries a note, both reserve the marker's room above themselves, so the two boxes
-    // stay aligned; a row with no noted pill is laid out exactly as before.
-    val reserveMarkerRoom = proposed.hasNote() || final.hasNote()
+    // stay aligned; a row with no noted pill takes no extra room.
+    val reserveMarkerRoom = proposed.hasDescription() || final.hasDescription()
     Row(verticalAlignment = Alignment.CenterVertically) {
         proposed?.let {
             LaunchedEffect(it.id) { onItemSeen(it) }
@@ -282,13 +282,15 @@ private fun ProposedFinalRow(
     }
 }
 
-private fun GradeFull?.hasNote() = !this?.description.isNullOrBlank()
+private fun GradeFull?.hasDescription() = !this?.description.isNullOrBlank()
 
 /**
  * A proposed/final pill that opens its grade's details; a non-blank teacher note shows a comment marker.
- * The marker is drawn in [MARKER_ROOM] of top padding that belongs to this pill's own clickable box
- * (reserved by [reserveMarkerRoom]), at the pill's end edge: it stays inside the box, adds no width, and
- * does not draw over whatever sits above the row.
+ * The marker is 12 dp tall and sits at the pill's end edge, [MARKER_ROOM] above the pill: it fills that
+ * much top padding of this pill's own clickable box, and its lower 4 dp overlap the pill's top edge. The
+ * room is reserved when [reserveMarkerRoom] is set (the sibling pill is noted) or this grade is noted
+ * itself, so the marker always lies inside the box: it adds no width and does not draw over whatever sits
+ * above the row.
  */
 @Composable
 private fun ProposedFinalPill(
@@ -298,9 +300,9 @@ private fun ProposedFinalPill(
     reserveMarkerRoom: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.clickable { onClick(grade) }.padding(top = if (reserveMarkerRoom) MARKER_ROOM else 0.dp)) {
+    Box(modifier.clickable { onClick(grade) }.padding(top = if (reserveMarkerRoom || grade.hasDescription()) MARKER_ROOM else 0.dp)) {
         GradePill(grade, color)
-        if (grade.hasNote()) {
+        if (grade.hasDescription()) {
             IconicsIcon(
                 CommunityMaterial.Icon.cmd_comment_text,
                 contentDescription = stringResource(R.string.dialog_grade_details_description),
