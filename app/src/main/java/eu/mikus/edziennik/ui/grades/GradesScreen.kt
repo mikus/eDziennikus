@@ -280,6 +280,8 @@ private fun ProposedFinalRow(
 }
 
 /** A proposed/final pill that opens its grade's details; a non-blank teacher note shows a comment marker. */
+// The marker straddles the pill's top border (12 dp icon spanning 8 dp above to 4 dp below it) and overhangs the end
+// by 2 dp (< the 4 dp gap to the final pill), so it clears the glyph; offset moves it without changing layout size.
 @Composable
 private fun ProposedFinalPill(
     grade: GradeFull,
@@ -294,7 +296,7 @@ private fun ProposedFinalPill(
                 CommunityMaterial.Icon.cmd_comment_text,
                 contentDescription = stringResource(R.string.dialog_grade_details_description),
                 sizeDp = 12,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 2.dp),
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-8).dp),
             )
         }
     }
