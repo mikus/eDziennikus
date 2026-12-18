@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.geometry.Rect
 import eu.mikus.edziennik.R
 import eu.mikus.edziennik.data.db.entity.Grade
 import eu.mikus.edziennik.data.db.full.GradeFull
@@ -199,5 +200,47 @@ class GradesScreenProposedFinalTest {
         click(header)
         assertEquals(listOf(2L), subjectToggles)
         assertEquals(emptyList<GradeFull>(), clicked)
+    }
+
+    private fun unmerged(node: SemanticsNode): List<SemanticsNode> =
+        listOf(node) + node.children.flatMap { unmerged(it) }
+
+    private fun Rect.contains(o: Rect) = o.left >= left && o.top >= top && o.right <= right && o.bottom <= bottom
+
+    /**
+     * The marker is drawn inside its own pill's layout bounds, so the parent lays out room for it and
+     * it never overdraws content another composable owns (the year summary above the pills). Only box
+     * and icon sizes are compared: Robolectric's text metrics are fake.
+     */
+    @Test
+    fun `each note marker lies inside the layout bounds of the pill that owns it`() {
+        val opis = activity.getString(R.string.dialog_grade_details_description)
+        val markers = unmerged(findRoot(activity.window.decorView)!!.semanticsOwner.unmergedRootSemanticsNode)
+            .filter { it.config.getOrNull(SemanticsProperties.ContentDescription) == listOf(opis) }
+        assertEquals("markers in the fixture", 2, markers.size)
+        for (marker in markers) {
+            var owner = marker.parent
+            while (owner != null && !owner.config.contains(SemanticsActions.OnClick)) owner = owner.parent
+            val bounds = owner?.boundsInRoot ?: fail("marker has no clickable ancestor") as Nothing
+            assertTrue("marker ${marker.boundsInRoot} sticks out of its pill ${bounds}", bounds.contains(marker.boundsInRoot))
+        }
+    }
+
+    /**
+     * A row where only one pill has a note keeps both boxes aligned (both reserve the marker's room);
+     * a row with no noted pill reserves nothing, so it is exactly 8 dp shorter than a noted one.
+     */
+    @Test
+    fun `the marker's room is reserved by both pills of a noted row and by no pill of a plain one`() {
+        val density = activity.resources.displayMetrics.density
+        for ((p, f) in listOf("3+" to "3", "5-" to "5", "4-" to "4")) {
+            val a = pill(p).boundsInRoot
+            val b = pill(f).boundsInRoot
+            assertEquals("$p/$f tops", a.top, b.top, 0.5f)
+            assertEquals("$p/$f heights", a.height, b.height, 0.5f)
+        }
+        val noted = pill("3+").boundsInRoot.height
+        val plain = pill("4-").boundsInRoot.height
+        assertEquals("room reserved by a noted row", 8 * density, noted - plain, 0.5f)
     }
 }

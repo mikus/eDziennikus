@@ -267,40 +267,51 @@ private fun ProposedFinalRow(
     onGradeClick: (GradeFull) -> Unit,
 ) {
     if (proposed == null && final == null) return
+    // When either pill carries a note, both reserve the marker's room above themselves, so the two boxes
+    // stay aligned; a row with no noted pill is laid out exactly as before.
+    val reserveMarkerRoom = proposed.hasNote() || final.hasNote()
     Row(verticalAlignment = Alignment.CenterVertically) {
         proposed?.let {
             LaunchedEffect(it.id) { onItemSeen(it) }
-            ProposedFinalPill(it, gradeColor(it), onGradeClick, Modifier.padding(end = 4.dp))
+            ProposedFinalPill(it, gradeColor(it), onGradeClick, reserveMarkerRoom, Modifier.padding(end = 4.dp))
         }
         final?.let {
             LaunchedEffect(it.id) { onItemSeen(it) }
-            ProposedFinalPill(it, gradeColor(it), onGradeClick)
+            ProposedFinalPill(it, gradeColor(it), onGradeClick, reserveMarkerRoom)
         }
     }
 }
 
-/** A proposed/final pill that opens its grade's details; a non-blank teacher note shows a comment marker. */
-// The marker straddles the pill's top border (12 dp icon spanning 8 dp above to 4 dp below it) and overhangs the end
-// by 2 dp (< the 4 dp gap to the final pill), so it clears the glyph; offset moves it without changing layout size.
+private fun GradeFull?.hasNote() = !this?.description.isNullOrBlank()
+
+/**
+ * A proposed/final pill that opens its grade's details; a non-blank teacher note shows a comment marker.
+ * The marker is drawn in [MARKER_ROOM] of top padding that belongs to this pill's own clickable box
+ * (reserved by [reserveMarkerRoom]), at the pill's end edge: it stays inside the box, adds no width, and
+ * does not draw over whatever sits above the row.
+ */
 @Composable
 private fun ProposedFinalPill(
     grade: GradeFull,
     color: Color,
     onClick: (GradeFull) -> Unit,
+    reserveMarkerRoom: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.clickable { onClick(grade) }) {
+    Box(modifier.clickable { onClick(grade) }.padding(top = if (reserveMarkerRoom) MARKER_ROOM else 0.dp)) {
         GradePill(grade, color)
-        if (!grade.description.isNullOrBlank()) {
+        if (grade.hasNote()) {
             IconicsIcon(
                 CommunityMaterial.Icon.cmd_comment_text,
                 contentDescription = stringResource(R.string.dialog_grade_details_description),
                 sizeDp = 12,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-8).dp),
+                modifier = Modifier.align(Alignment.TopEnd).offset(y = -MARKER_ROOM),
             )
         }
     }
 }
+
+private val MARKER_ROOM = 8.dp
 
 // Two independent sections per period (normal + point), each gated separately — mirrors StatsViewHolder.
 // Uses every StatsItem field: expected/proposed/final/notAllFinal feed the normal rows + provenance notice
