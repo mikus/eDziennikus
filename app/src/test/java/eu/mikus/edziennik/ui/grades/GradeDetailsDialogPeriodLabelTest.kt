@@ -16,6 +16,7 @@ import eu.mikus.edziennik.data.db.entity.Grade
 import eu.mikus.edziennik.data.db.full.GradeFull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -117,18 +118,22 @@ class GradeDetailsDialogPeriodLabelTest {
         )
         var id = 100L
         types.forEach { (typeName, type) ->
+            // A distinct name per fixture, so a read of the previous dialog cannot pass for this one.
+            val name = "t$type"
             assertEquals(
                 "$typeName must keep semestr N",
-                "semestr 1",
-                header(grade(id++, "x", type, semester = 1))[1],
+                listOf(name, "semestr 1", "Matematyka"),
+                header(grade(id++, name, type, semester = 1)),
             )
         }
     }
 
     @Test
-    fun `a yearly grade's dialog names no semester anywhere`() {
+    fun `a yearly grade's dialog names no semester in any composed text`() {
         listOf(Grade.TYPE_YEAR_PROPOSED, Grade.TYPE_YEAR_FINAL).forEach { type ->
             val all = allTexts(grade(200L + type, "5", type, semester = 2))
+            // The walk must be this dialog's own: an empty or wrong walk has no period line.
+            assertTrue("the walk has no 'cały rok' line: $all", all.any { it.startsWith("cały rok · ") })
             assertTrue("a yearly grade's dialog mentions a semester: $all", all.none { "semestr" in it })
         }
         // Positive control: the same walk does find "semestr" in a normal grade's dialog.
@@ -148,10 +153,13 @@ class GradeDetailsDialogPeriodLabelTest {
 
     /** Opens the dialog, collects every composed text in tree order, and dismisses it. */
     private fun allTexts(grade: GradeFull): List<String> {
+        val before = ShadowDialog.getLatestDialog()
         val dialog = GradeDetailsDialog(activity, grade)
         dialog.show()
         idle()
         val shown = ShadowDialog.getLatestDialog()
+        assertNotSame("the dialog just shown is not the latest one", before, shown)
+        assertTrue("the latest dialog is not showing", shown.isShowing)
         val root = findRoot(shown.window!!.decorView) ?: throw AssertionError("no RootForTest in the dialog window")
         val texts = all(root.semanticsOwner.unmergedRootSemanticsNode)
             .flatMap { it.config.getOrNull(SemanticsProperties.Text)?.map { t -> t.text } ?: emptyList() }
