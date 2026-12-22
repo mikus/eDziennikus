@@ -1,2 +1,10 @@
 rootProject.name='Szkolny.eu'
 include ':app'
+
+// AGP never looks in the SDK's default folder and local.properties is gitignored, so a fresh worktree finds no
+// SDK. When nothing else names one, point AGP at the default folder; if it is absent, AGP's own error applies.
+if (!System.getenv('ANDROID_SDK_ROOT') && !System.getenv('ANDROID_HOME') && !System.getProperty('android.home')) {
+    def home = System.getProperty('user.home')
+    def sdk = ["$home/Library/Android/sdk", "$home/Android/Sdk"].find { new File(it).directory }
+    if (sdk) System.setProperty('android.home', sdk.toString())
+}
