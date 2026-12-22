@@ -79,5 +79,17 @@ open class Grade(
 
     val isImproved
         get() = parentId ?: -1L != -1L
+
+    /** Whether this is a proposed (predicted) semester or year grade. */
+    val isProposed
+        get() = type == TYPE_SEMESTER1_PROPOSED || type == TYPE_SEMESTER2_PROPOSED || type == TYPE_YEAR_PROPOSED
+
+    /** Whether this is a final semester or year grade. */
+    val isFinal
+        get() = type == TYPE_SEMESTER1_FINAL || type == TYPE_SEMESTER2_FINAL || type == TYPE_YEAR_FINAL
+
+    /** Whether this is a proposed or final grade for the whole year. */
+    val isYearly
+        get() = type == TYPE_YEAR_PROPOSED || type == TYPE_YEAR_FINAL
 }
 
