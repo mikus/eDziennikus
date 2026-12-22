@@ -10,7 +10,7 @@ The canonical upstream is `szkolny-eu/szkolny-android`; this checkout is a fork 
 
 ## Build & toolchain
 
-Gradle wrapper (`./gradlew`) is the entry point. **JDK 17 required** (CI uses Temurin 17). Gradle 9.5.0, AGP 8.13.2, Kotlin 2.3.20, `compileSdk`/`targetSdk` 35, `minSdk` 23. A fresh worktree needs no `local.properties`: the SDK comes from `sdk.dir` there, else `ANDROID_SDK_ROOT` / `ANDROID_HOME` if set (one that is set but wrong does not fall back), else `settings.gradle` points AGP at the default folder (`~/Library/Android/sdk`, or `~/Android/Sdk`) when it exists; with none of these AGP's own "SDK location not found" error stands.
+Gradle wrapper (`./gradlew`) is the entry point. **JDK 17 required** (CI uses Temurin 17). Gradle 9.5.0, AGP 8.13.2, Kotlin 2.3.20, `compileSdk`/`targetSdk` 35, `minSdk` 23. A fresh worktree needs no `local.properties`: the SDK comes from `sdk.dir` there, else `ANDROID_SDK_ROOT` / `ANDROID_HOME` if set (a non-empty one that is wrong does not fall back), else `settings.gradle` points AGP at the default folder (`~/Library/Android/sdk`, or `~/Android/Sdk`) when it exists; with none of these AGP's own "SDK location not found" error stands.
 
 | Task | Purpose |
 |---|---|
