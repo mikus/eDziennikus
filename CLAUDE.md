@@ -236,6 +236,30 @@ Robolectric tests can instantiate the production `App.onCreate()` directly — t
 - `./gradlew test` — all JVM unit tests (debug + release variants).
 - `./gradlew :app:testDebugUnitTest` — debug-variant tests only (faster local loop).
 
+**A session MUST assert that a run is green; it must not infer it.** A run is green only if its log has exactly one `BUILD` line (a line starting with `BUILD `), that line says `BUILD SUCCESSFUL`, and the parsed JUnit XML reports more than zero tests. Run it like this:
+
+```bash
+cd "$(git rev-parse --show-toplevel)"
+log=$(mktemp)
+rm -rf app/build/test-results
+./gradlew assembleDebug lint test >"$log" 2>&1
+python3 - "$log" app/build/test-results <<'PY'
+import glob, sys
+import xml.etree.ElementTree as ET
+log, results = sys.argv[1:]
+lines = [line.rstrip() for line in open(log) if line.startswith('BUILD ')]
+tests = sum(int(ET.parse(f).getroot().get('tests')) for f in glob.glob(results + '/*/*.xml'))
+green = len(lines) == 1 and lines[0].startswith('BUILD SUCCESSFUL') and tests > 0
+print('GREEN' if green else 'NOT GREEN', lines, tests, 'tests', log)
+sys.exit(0 if green else 1)
+PY
+```
+
+- Old results are deleted first because XML left from an earlier run would satisfy the test count.
+- The exit code is not one of the terms: a mis-captured one (a pipe on the same line, for example) is how a failed run has been read as a pass.
+- A file that does not parse makes the check crash, which is not a pass.
+- The check says a run ran something, not everything. A filtered or one-variant run can be green, so compare the count with a known baseline when that matters.
+
 **Configuration in `app/build.gradle`** (`android.testOptions.unitTests`):
 - `includeAndroidResources = true` — Robolectric needs Android resources on the test classpath.
 - `returnDefaultValues = true` — un-mocked Android-framework calls return defaults instead of throwing.
@@ -250,7 +274,7 @@ Robolectric tests can instantiate the production `App.onCreate()` directly — t
 **Definition of done for any change**:
 - `./gradlew assembleDebug` builds clean.
 - `./gradlew lint` produces no new warnings for touched files (release builds skip lint by config, but local runs should still be clean).
-- `./gradlew test` passes. Tests for the touched area exist.
+- `./gradlew test` is green by the check under "Running tests". Tests for the touched area exist.
 - No new `AsyncTask`, no new direct `Log.d` calls, no hardcoded user-facing strings.
 
 `app/src/androidTest/` (instrumented tests) is **not yet wired up** — defer until an instrumented test is genuinely needed (e.g., real-Activity tests that Robolectric can't fake). Adding it later will require the `android-junit5` plugin if you want Jupiter on instrumented tests; until then, the standard JUnit 4 idiom is the path of least resistance.
