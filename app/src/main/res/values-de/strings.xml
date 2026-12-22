@@ -209,6 +209,9 @@
     <string name="dialog_grade_details_no_category">(keine Kategorie)</string>
     <string name="dialog_grade_details_no_description">(keine Beschreibung)</string>
     <string name="dialog_grade_details_semester_format">semester %d</string>
+    <string name="dialog_grade_details_year">ganzes Jahr</string>
+    <string name="dialog_grade_details_proposed_format">%s · vorgeschlagene</string>
+    <string name="dialog_grade_details_final_format">%s · Finale</string>
     <string name="dialog_grade_details_teacher">Lehrer</string>
     <string name="dialog_grade_details_value">Wert zum Durchschnitt</string>
     <string name="dialog_grade_details_weight_format">Gewicht %.2f</string>

@@ -212,6 +212,9 @@
     <string name="dialog_grade_details_no_category">(no category)</string>
     <string name="dialog_grade_details_no_description">(no description)</string>
     <string name="dialog_grade_details_semester_format">semester %d</string>
+    <string name="dialog_grade_details_year">all year</string>
+    <string name="dialog_grade_details_proposed_format">%s · proposed</string>
+    <string name="dialog_grade_details_final_format">%s · final</string>
     <string name="dialog_grade_details_teacher">Teacher</string>
     <string name="dialog_grade_details_value">Value to the average</string>
     <string name="dialog_grade_details_weight_format">weight %.2f</string>

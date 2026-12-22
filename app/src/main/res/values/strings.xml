@@ -246,6 +246,9 @@
     <string name="dialog_grade_details_no_category">(brak kategorii)</string>
     <string name="dialog_grade_details_no_description">(brak opisu)</string>
     <string name="dialog_grade_details_semester_format">semestr %d</string>
+    <string name="dialog_grade_details_year">cały rok</string>
+    <string name="dialog_grade_details_proposed_format">%s · proponowana</string>
+    <string name="dialog_grade_details_final_format">%s · końcowa</string>
     <string name="dialog_grade_details_teacher">Nauczyciel</string>
     <string name="dialog_grade_details_value">Wartość do średniej</string>
     <string name="dialog_grade_details_weight_format">waga %.2f</string>

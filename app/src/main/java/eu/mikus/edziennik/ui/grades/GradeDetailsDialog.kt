@@ -46,6 +46,7 @@ import com.google.android.material.button.MaterialButton
 import com.mikepenz.iconics.view.IconicsTextView
 import eu.mikus.edziennik.App
 import eu.mikus.edziennik.R
+import eu.mikus.edziennik.data.db.entity.Grade
 import eu.mikus.edziennik.data.db.full.GradeFull
 import eu.mikus.edziennik.ui.dialogs.base.ComposeDialog
 import eu.mikus.edziennik.ui.dialogs.base.LabeledRow
@@ -100,6 +101,23 @@ class GradeDetailsDialog(
     }
 }
 
+/**
+ * The header's period line: "cały rok" for a yearly grade, else "semestr N", with the grade's kind
+ * (proponowana / końcowa) after it when it is a proposed or final grade.
+ */
+@Composable
+private fun gradePeriodLabel(grade: Grade): String {
+    val period = if (grade.isYearly)
+        stringResource(R.string.dialog_grade_details_year)
+    else
+        stringResource(R.string.dialog_grade_details_semester_format, grade.semester)
+    return when {
+        grade.isProposed -> stringResource(R.string.dialog_grade_details_proposed_format, period)
+        grade.isFinal -> stringResource(R.string.dialog_grade_details_final_format, period)
+        else -> period
+    }
+}
+
 @Composable
 private fun GradeDetailsContent(
     grade: GradeFull,
@@ -144,7 +162,7 @@ private fun GradeDetailsContent(
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    stringResource(R.string.dialog_grade_details_semester_format, grade.semester),
+                    gradePeriodLabel(grade),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
