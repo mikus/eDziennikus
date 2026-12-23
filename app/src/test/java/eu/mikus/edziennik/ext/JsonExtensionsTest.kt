@@ -26,7 +26,7 @@ import kotlin.test.assertNull
  * Two cells are JDK-dependent, not Gson-dependent. `(float) 99999999999` is 99999997952 exactly on
  * every JDK, but `Float.toString` renders it `9.9999998E10` up to JDK 18 and `1.0E11` from JDK 19,
  * which adopted shortest-round-trip formatting - both strings parse back to the same float. The
- * values here are JDK 17's, because `app/build.gradle:104` sets `jvmToolchain(17)` and CI runs
+ * values here are JDK 17's, because `app/build.gradle:109` sets `jvmToolchain(17)` and CI runs
  * Temurin 17. If the toolchain ever moves to 19 or later, `getFloat reads every shape` fails on
  * `bigNum` and `qBig` and the fix is to swap those two cells - nothing about the accessors changed.
  */

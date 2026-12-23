@@ -89,6 +89,11 @@ android {
                 // The Vintage engine is also on the classpath so Robolectric's
                 // @RunWith(RobolectricTestRunner.class) JUnit 4 tests still run.
                 useJUnitPlatform()
+                // Gradle's default is 512 MB, and late in the run the suite already holds about 400.
+                // PublicDownloadsTest then loads SDK 30's resources, one 34 MB array that needs an
+                // unbroken stretch of free heap, and failed at random with an OutOfMemoryError.
+                // The suite holds more as tests are added, hence the wide margin.
+                maxHeapSize = '1g'
                 jvmArgs '-Djdk.attach.allowAttachSelf=true', '-XX:+EnableDynamicAgentLoading', '-Xshare:off'
                 // Forwards -Dtheme.probe.regenerate=true into the test JVM, where
                 // ThemeAttrProbe reads it to rewrite its golden theme-attribute dump
