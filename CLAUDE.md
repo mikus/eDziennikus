@@ -242,7 +242,7 @@ Robolectric tests can instantiate the production `App.onCreate()` directly — t
 cd "$(git rev-parse --show-toplevel)"
 log=$(mktemp)
 rm -rf app/build/test-results
-./gradlew assembleDebug lint test >"$log" 2>&1
+./gradlew --continue assembleDebug lint test >"$log" 2>&1
 python3 - "$log" app/build/test-results <<'PY'
 import glob, sys
 import xml.etree.ElementTree as ET
@@ -259,6 +259,8 @@ PY
 - The exit code is not one of the terms: a mis-captured one (a pipe on the same line, for example) is how a failed run has been read as a pass.
 - A file that does not parse makes the check crash, which is not a pass.
 - The check says a run ran something, not everything. A filtered or one-variant run can be green, so compare the count with a known baseline when that matters.
+- `--continue` makes Gradle run the other variant and lint after a task fails. Without it a red run reports one variant's tests and no lint, and **which** variant is not fixed — `testDebugUnitTest` and `testReleaseUnitTest` have each been observed running first. The verdict is as strict as before: a run with a failed task still prints one `BUILD` line, `BUILD FAILED`.
+- When a run is red, copy `app/build/test-results` and the lint report somewhere safe **before** running anything else. The `rm -rf` above deletes the only record of the failure, and a re-run that goes green cannot be made to produce it again.
 
 **Configuration in `app/build.gradle`** (`android.testOptions.unitTests`):
 - `includeAndroidResources = true` — Robolectric needs Android resources on the test classpath.
