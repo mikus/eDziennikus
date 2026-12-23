@@ -28,6 +28,7 @@ object HomeBuilder {
         val bellSyncDiffMillis: Long,
         val countInSeconds: Boolean,
         val notPublic: Boolean,
+        val showExtraLessons: Boolean,
     )
 
     data class Data(
@@ -63,7 +64,8 @@ object HomeBuilder {
                 HomeCard.CARD_TIMETABLE ->
                     if (FeatureType.TIMETABLE in availableFeatures)
                         HomeCardUi.Timetable(
-                            lessons = data.timetableLessons,
+                            lessons = if (config.showExtraLessons) data.timetableLessons
+                                else data.timetableLessons.filterNot { it.isExtra },
                             notPublic = config.notPublic,
                             bellSyncDiffMillis = config.bellSyncDiffMillis,
                             countInSeconds = config.countInSeconds,

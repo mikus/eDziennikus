@@ -89,8 +89,15 @@ internal class CannedLibrusApi {
         /** Endpoint (last path segment) to canned body. Static because the client that reads it is. */
         val bodies = mutableMapOf<String, String>()
 
+        /** Endpoint (last path segment) to HTTP status; absent means 200. Reset with [bodies]. */
+        val codes = mutableMapOf<String, Int>()
+
+        /** Full URL of every request the interceptor answered or refused, in order. */
+        val requested = java.util.Collections.synchronizedList(mutableListOf<String>())
+
         /** Held so [assertIntercepting] can prove the live client is still ours. */
         val interceptor = Interceptor { chain ->
+            requested += chain.request().url().toString()
             val path = chain.request().url().encodedPath().substringAfterLast('/')
             val body = bodies[path] ?: throw IOException(
                 "CannedLibrusApi: nothing registered for /$path; registered: ${bodies.keys}"
@@ -98,8 +105,8 @@ internal class CannedLibrusApi {
             Response.Builder()
                 .request(chain.request())
                 .protocol(Protocol.HTTP_1_1)
-                .code(200)
-                .message("OK")
+                .code(codes[path] ?: 200)
+                .message("canned")
                 .body(ResponseBody.create(MediaType.parse("application/json"), body))
                 .build()
         }
@@ -152,6 +159,8 @@ internal class CannedLibrusApi {
 
     init {
         bodies.clear()
+        codes.clear()
+        requested.clear()
         install()
         assertIntercepting()
     }
@@ -168,9 +177,13 @@ internal class CannedLibrusApi {
     }
 
     /** Registers [body] as the response to the endpoint whose last path segment is [endpoint]. */
-    fun serve(endpoint: String, body: String) {
+    fun serve(endpoint: String, body: String, code: Int = 200) {
         bodies[endpoint] = body
+        codes[endpoint] = code
     }
+
+    /** URLs requested so far, in order - see [requested]. */
+    val requests: List<String> get() = requested.toList()
 
     /**
      * Builds the parser and returns the endpoint id it reported to its `onSuccess`.
@@ -178,13 +191,23 @@ internal class CannedLibrusApi {
      * [build] receives [data] and the continuation to hand the parser, so the call site reads as the
      * production construction it is: `drive { data, onSuccess -> LibrusApiX(data, null, onSuccess) }`.
      */
-    fun drive(build: (DataLibrus, (Int) -> Unit) -> Unit): Int {
+    fun drive(build: (DataLibrus, (Int) -> Unit) -> Unit): Int = drive(expectErrors = false, build)
+
+    /**
+     * As [drive], but with [expectErrors] the run may end in [errors] instead of an endpoint id:
+     * returns [NOTHING_REPORTED] then, and the caller asserts on [errors] itself.
+     */
+    fun drive(expectErrors: Boolean, build: (DataLibrus, (Int) -> Unit) -> Unit): Int {
         val reported = AtomicInteger(NOTHING_REPORTED)
         build(data) { reported.set(it); done.countDown() }
 
         val finished = done.await(10, TimeUnit.SECONDS)
         shadowOf(app.mainLooper).idle()
 
+        if (expectErrors) {
+            if (!finished) fail("the parser reached neither onSuccess nor onError within 10 s")
+            return reported.get()
+        }
         assertEquals(
             "a canned run must report no error",
             emptyList<String>(),

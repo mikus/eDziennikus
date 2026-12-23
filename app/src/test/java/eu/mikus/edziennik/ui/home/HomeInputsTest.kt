@@ -27,9 +27,9 @@ class HomeInputsTest {
     /**
      * The completeness gate: every config key behind a [HomeInputs] field must both reach
      * [readHomeInputs] and change the value it returns, or `configFlow`'s `distinctUntilChanged`
-     * (ConfigFlow.kt:27) drops the write and Home never re-derives. That is all nine keys, one
-     * `step(...)` each and named by key: five per-profile (`homeCardsLocked`, `agendaSubjectImportant`,
-     * `homeEventsWeeks`, `homeEventsLimit`, `homeGradesWeeks`) and four global (`update`,
+     * (ConfigFlow.kt:27) drops the write and Home never re-derives. That is all ten keys, one
+     * `step(...)` each and named by key: six per-profile (`homeCardsLocked`, `agendaSubjectImportant`,
+     * `homeEventsWeeks`, `homeEventsLimit`, `homeGradesWeeks`, `timetableShowExtraLessons`) and four global (`update`,
      * `bellSyncDiff`, `bellSyncMultiplier`, `countInSeconds`). Sampling one key per tree would not do:
      * a reader that captured a key instead of re-reading it still compiles and still renders
      * correctly on cold start, and silently never updates.
@@ -102,6 +102,9 @@ class HomeInputsTest {
         }
         step("homeGradesWeeks", { profile.ui.homeGradesWeeks = 3 }) {
             it.copy(config = it.config.copy(homeGradesWeeks = 3))
+        }
+        step("timetableShowExtraLessons", { profile.ui.timetableShowExtraLessons = false }) {
+            it.copy(config = it.config.copy(showExtraLessons = false))
         }
 
         // Global tree, on the OTHER instance: these four fail if the global Config is not subscribed

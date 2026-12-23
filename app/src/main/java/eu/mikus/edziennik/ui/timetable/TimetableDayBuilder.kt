@@ -24,6 +24,7 @@ object TimetableDayBuilder {
         val trimHourRange: Boolean,
         val showEvents: Boolean,
         val showAttendance: Boolean,
+        val showExtraLessons: Boolean,
         val defaultStartHour: Int,
         val defaultEndHour: Int,
     )
@@ -36,16 +37,17 @@ object TimetableDayBuilder {
         config: Config,
         stillShowUnseen: Set<Long> = emptySet(),
     ): TimetableDayUiState {
-        if (lessons.isEmpty()) return TimetableDayUiState.NoTimetable(date.weekStart.stringY_m_d)
+        val shown = if (config.showExtraLessons) lessons else lessons.filterNot { it.isExtra }
+        if (shown.isEmpty()) return TimetableDayUiState.NoTimetable(date.weekStart.stringY_m_d)
 
-        if (lessons.size == 1 && lessons[0].type == Lesson.TYPE_NO_LESSONS) {
+        if (shown.size == 1 && shown[0].type == Lesson.TYPE_NO_LESSONS) {
             return TimetableDayUiState.NoLessons(
                 weekStart = date.weekStart.stringY_m_d,
                 isWeekend = date.weekDay in Week.SATURDAY..Week.SUNDAY,
             )
         }
 
-        val actual = lessons.filter { it.isTimetableBlock }
+        val actual = shown.filter { it.isTimetableBlock }
         if (actual.isEmpty()) return TimetableDayUiState.NoTimetable(date.weekStart.stringY_m_d)
 
         // hour range (mirror legacy: fallback of DEFAULT_END/START keeps null-timed lessons from skewing bounds)
