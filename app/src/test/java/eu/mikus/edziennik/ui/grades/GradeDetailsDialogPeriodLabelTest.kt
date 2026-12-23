@@ -7,7 +7,9 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.findViewTreeCompositionContext
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -18,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,6 +41,12 @@ import org.robolectric.shadows.ShadowDialog
  * of the window's `RootForTest`. The dialog's `Content()` reads the real `App` but this test writes
  * nothing to `App.db`.
  *
+ * The dialog reads the grade's history on `Dispatchers.IO`, and that read outlives a dismissal.
+ * [tearDown] waits for it, because Compose's UI dispatcher is one static object for the whole test JVM:
+ * a resume posted to it after the last `idle()` is wiped from the main queue by Robolectric's reset
+ * between tests, the dispatcher keeps believing it is scheduled, and no effect runs again in that JVM.
+ * `GradesScreenProposedFinalTest`, which runs next, then failed at random.
+ *
  * Not covered: the header box's shape, TalkBack itself, and the Grades-screen pill (row 235's main
  * part).
  */
@@ -46,6 +55,8 @@ import org.robolectric.shadows.ShadowDialog
 class GradeDetailsDialogPeriodLabelTest {
 
     private lateinit var activity: AppCompatActivity
+
+    private val recomposers = mutableListOf<Recomposer>()
 
     @Before
     fun setUp() {
@@ -58,7 +69,7 @@ class GradeDetailsDialogPeriodLabelTest {
     @After
     fun tearDown() {
         ShadowDialog.getShownDialogs().forEach { it.dismiss() }
-        idle()
+        awaitEffects()
     }
 
     @Test
@@ -161,6 +172,7 @@ class GradeDetailsDialogPeriodLabelTest {
         assertNotSame("the dialog just shown is not the latest one", before, shown)
         assertTrue("the latest dialog is not showing", shown.isShowing)
         val root = findRoot(shown.window!!.decorView) ?: throw AssertionError("no RootForTest in the dialog window")
+        recomposers += (root as View).findViewTreeCompositionContext() as Recomposer
         val texts = all(root.semanticsOwner.unmergedRootSemanticsNode)
             .flatMap { it.config.getOrNull(SemanticsProperties.Text)?.map { t -> t.text } ?: emptyList() }
         shown.dismiss()
@@ -169,6 +181,16 @@ class GradeDetailsDialogPeriodLabelTest {
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    /** Idles until every dismissed dialog's recomposer is shut down, which it is only once all its effects ended. */
+    private fun awaitEffects() {
+        repeat(500) {
+            idle()
+            if (recomposers.all { it.currentState.value == Recomposer.State.ShutDown }) return
+            Thread.sleep(10)
+        }
+        fail("a dismissed dialog's effects never ended: ${recomposers.map { it.currentState.value }}")
+    }
 
     private fun findRoot(view: View): RootForTest? {
         if (view is RootForTest) return view
